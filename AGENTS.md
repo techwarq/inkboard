@@ -8,30 +8,34 @@ tagged `"by": "agent"` and shows an **AI** badge in the Outline panel (top right
 
 | How it's opened | Who sees the boards |
 |---|---|
-| **Hosted site with a share link** (`…/?space=abc123&file=…`) | Everyone with the link, **live**: changes appear within a second over a WebSocket |
+| **Hosted site with a share link** (`…/?space=abc123&file=…`) | Everyone with the link, **live**: edits stream over a WebSocket ~30×/s, with cursors and names |
 | `node server.js` → http://127.0.0.1:5178 | Everyone using that server; drawings are JSON files in `./boards/` |
 | `public/index.html` opened as a file | Only that one browser |
 
 **If a human gave you a link, open exactly that link.** The `space=` part is what puts you
 on their board. Opening the bare site instead creates a fresh, empty space that nobody else
 can see. When you finish, report the link back: run `share` in the command bar, or call
-`board.shareUrl()`. If you and a human edit the same board at the same moment, Inkboard
-merges the two versions by element instead of overwriting either one.
+`board.shareUrl()`.
+
+Up to a handful of people and agents can work in one space at once. Everyone sees each
+other's cursor, name and selection live. **Add `&name=Your%20Name` to the link** (or run
+`name "Claude"`, or `board.setName('Claude')`) so humans can see which cursor is you. Undo
+only reverts your own changes, never anyone else's.
 
 There are three ways to draw. Pick whichever fits your tools. You can switch between them at any time.
 
 ## 1. Command bar (best for computer-use / screenshot agents)
 
-Click the bar at the bottom of the page (or press `/`), type, press **Enter**. Output appears
-above the bar, including the id of every element you create. Several commands can go on one
+Click **Command** at the bottom of the page (or press `/`), type, press **Enter**. Output
+appears above the bar, including the id of every element you create. Several commands can go on one
 line separated by `;`, or on separate lines (Shift+Enter).
 
 ```
 new "Checkout flow" in Projects
-rect "Cart" fill=blue id=cart
-diamond "Paid?" fill=yellow id=paid
-rect "Receipt" fill=green id=receipt
-rect "Retry payment" fill=red below=paid id=retry
+rect "Cart" id=cart
+diamond "Paid?" id=paid
+rect "Receipt" id=receipt
+rect "Retry payment" below=paid id=retry
 connect cart paid
 connect paid receipt "yes"
 connect paid retry "no"
@@ -44,6 +48,8 @@ note right-of=receipt "Q for reviewer: email receipt too?"
 - `list` prints every element with id, position and size; `get ID` prints one as JSON.
 - `set ID label="New" fill=green`, `move ID dx dy`, `moveto ID x y`, `delete ID`, `undo`.
 - `files`, `open PATH`, `new "Name" in Folder`, `folder "Path"`, `rename`, `move-file`, `delete-file`.
+- `todo "Launch" "Write docs" "Ship"` makes a to-do list (title first). `check ID 1 2` ticks
+  items, `uncheck ID 1` unticks them, and `add-item ID "task"` adds one.
 - `share` prints the link to send to a human.
 - `help` prints the full reference. The view auto-zooms so new elements are always visible.
 
@@ -94,8 +100,9 @@ a 409 means someone saved in between, so re-read and re-apply your change.
 
 | Thing | Values |
 |---|---|
-| Types | `rect` `ellipse` (`circle`) `diamond` `note` (`sticky`) `text` `arrow` `line` `freedraw` |
-| Colors | `black gray red green blue orange purple pink yellow teal white` or `#hex`. Named `fill` colors give the light pastel version. |
+| Types | `rect` `ellipse` (`circle`) `diamond` `note` (`sticky`) `todo` `text` `arrow` `line` `freedraw` |
+| To-do | `{ "type": "todo", "title": "Launch", "items": ["Write docs", {"text": "Ship", "done": true}] }` |
+| Colors | Shapes are transparent unless you pass `fill=`. Named colors: `black gray red green blue orange purple pink yellow teal white`, or `#hex`. Named `fill` colors give the light pastel version. |
 | Fill | `fillStyle=solid` (default) · `hachure` (sketchy diagonal lines) · `cross-hatch` |
 | Stroke | `strokeWidth=1/2/4` · `strokeStyle=solid/dashed/dotted` · `roughness=0` (clean) `1` `2` (wild) |
 | Coordinates | Canvas units; x grows right, y grows down. The status bar (bottom right) shows the pointer position. |

@@ -32,20 +32,20 @@ const cmdLog = $('#cmdLog');
 const FONT = 'Kalam, "Comic Sans MS", "Segoe Print", cursive';
 const LINE_H = 1.25;
 const ACCENT = '#4f6bed';
-const BOX = new Set(['rectangle', 'ellipse', 'diamond', 'note']);
+const BOX = new Set(['rectangle', 'ellipse', 'diamond', 'note', 'todo']);
 const LINEAR = new Set(['line', 'arrow']);
 const BINDABLE = new Set([...BOX, 'text']);
 const TYPES = new Set([...BOX, ...LINEAR, 'freedraw', 'text']);
 const FILL_STYLES = ['hachure', 'cross-hatch', 'solid'];
 const STROKE_STYLES = ['solid', 'dashed', 'dotted'];
-const PREFIX = { rectangle: 'rect', ellipse: 'ellipse', diamond: 'diamond', note: 'note', arrow: 'arrow', line: 'line', freedraw: 'draw', text: 'text' };
-const TYPE_ALIAS = { rect: 'rectangle', box: 'rectangle', square: 'rectangle', circle: 'ellipse', oval: 'ellipse', rhombus: 'diamond', decision: 'diamond', sticky: 'note', 'sticky-note': 'note', stickynote: 'note', draw: 'freedraw', pen: 'freedraw', path: 'freedraw', connector: 'arrow', label: 'text' };
+const PREFIX = { rectangle: 'rect', ellipse: 'ellipse', diamond: 'diamond', note: 'note', todo: 'todo', arrow: 'arrow', line: 'line', freedraw: 'draw', text: 'text' };
+const TYPE_ALIAS = { rect: 'rectangle', box: 'rectangle', square: 'rectangle', circle: 'ellipse', oval: 'ellipse', rhombus: 'diamond', decision: 'diamond', sticky: 'note', 'sticky-note': 'note', stickynote: 'note', draw: 'freedraw', pen: 'freedraw', path: 'freedraw', connector: 'arrow', label: 'text', checklist: 'todo', 'todo-list': 'todo', todolist: 'todo', tasks: 'todo' };
 const STROKE_NAMED = { black: '#1e1e1e', gray: '#868e96', grey: '#868e96', red: '#e03131', green: '#2f9e44', blue: '#1971c2', orange: '#f08c00', purple: '#9c36b5', pink: '#d6336c', yellow: '#f59f00', teal: '#0c8599', white: '#ffffff' };
 const FILL_NAMED = { red: '#ffc9c9', green: '#b2f2bb', blue: '#a5d8ff', yellow: '#ffec99', purple: '#eebefa', pink: '#fcc2d7', orange: '#ffd8a8', gray: '#e9ecef', grey: '#e9ecef', teal: '#99e9f2', white: '#ffffff', black: '#1e1e1e' };
 const ROUGH_NAMED = { clean: 0, architect: 0, sketchy: 1, artist: 1, wild: 2, cartoonist: 2 };
-const DEFAULT_SIZE = { rectangle: [180, 90], ellipse: [180, 100], diamond: [190, 120], note: [220, 160] };
-const TOOL_KEYS = { v: 'select', 1: 'select', h: 'hand', r: 'rectangle', 2: 'rectangle', d: 'diamond', 3: 'diamond', o: 'ellipse', 4: 'ellipse', a: 'arrow', 5: 'arrow', l: 'line', 6: 'line', p: 'freedraw', 7: 'freedraw', t: 'text', 8: 'text', e: 'eraser', 9: 'eraser', n: 'note', 0: 'note' };
-const TYPE_ICON = { rectangle: '▭', ellipse: '◯', diamond: '◇', note: '▤', arrow: '→', line: '／', freedraw: '✎', text: 'T' };
+const DEFAULT_SIZE = { rectangle: [180, 90], ellipse: [180, 100], diamond: [190, 120], note: [220, 160], todo: [280, 120] };
+const TOOL_KEYS = { v: 'select', 1: 'select', h: 'hand', r: 'rectangle', 2: 'rectangle', d: 'diamond', 3: 'diamond', o: 'ellipse', 4: 'ellipse', a: 'arrow', 5: 'arrow', l: 'line', 6: 'line', p: 'freedraw', 7: 'freedraw', t: 'text', 8: 'text', e: 'eraser', 9: 'eraser', n: 'note', 0: 'note', c: 'todo' };
+const TYPE_ICON = { rectangle: '▭', ellipse: '◯', diamond: '◇', note: '▤', todo: '☑', arrow: '→', line: '／', freedraw: '✎', text: 'T' };
 const HINTS = {
   select: 'Click to select · drag to move · double-click a shape to label it',
   hand: 'Drag to pan the canvas',
@@ -53,6 +53,7 @@ const HINTS = {
   diamond: 'Drag to draw · hold Shift for equal sides',
   ellipse: 'Drag to draw · hold Shift for a circle',
   note: 'Click to drop a sticky note, or drag to size it',
+  todo: 'Click to add a to-do list · tick items by clicking their boxes',
   arrow: 'Drag from one shape to another to connect them',
   line: 'Drag to draw a line · hold Shift to snap the angle',
   freedraw: 'Draw freely',
@@ -70,7 +71,7 @@ const state = {
   locked: false,
   cam: { x: 0, y: 0, zoom: 1 },
   grid: !!prefs.grid,
-  style: { ...DEFAULT_STYLE, ...(prefs.style || {}), ...(prefs.v === 2 ? {} : { fillStyle: 'solid' }) },
+  style: { ...DEFAULT_STYLE, ...(prefs.style || {}), ...(prefs.v >= 3 ? {} : { fillStyle: 'solid', bgColor: 'transparent' }) },
 };
 let action = null;       // current pointer interaction
 let editing = null;      // { el, field: 'text' | 'label' } while the text editor is open
@@ -86,7 +87,7 @@ function loadPrefs() {
 function savePrefs() {
   try {
     localStorage.setItem('inkboard.prefs', JSON.stringify({
-      v: 2,
+      v: 3,
       theme: document.body.classList.contains('dark') ? 'dark' : 'light',
       grid: state.grid,
       sidebar: !document.body.classList.contains('sidebar-closed'),
@@ -156,7 +157,7 @@ function hitElement(e, p) {
   if (!inRect(p, b, tol)) return false;
   const filled = e.bgColor !== 'transparent' || !!e.label;
   switch (e.type) {
-    case 'text': case 'note': return true;
+    case 'text': case 'note': case 'todo': return true;
     case 'rectangle': {
       if (filled) return true;
       return nearPolyline(p, [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h], [b.x, b.y]], tol);
@@ -219,6 +220,7 @@ function createElement(type, x = 0, y = 0, taken, forcedId) {
   };
   if (BOX.has(type)) { e.w = 0; e.h = 0; e.label = ''; e.fontSize = 20; }
   if (type === 'note') Object.assign(e, { bgColor: '#ffec99', fillStyle: 'solid', strokeColor: '#1e1e1e', strokeWidth: 1, strokeStyle: 'solid', fontSize: 18 });
+  if (type === 'todo') { delete e.label; Object.assign(e, { title: 'To-do', items: [], fontSize: 18 }); }
   if (LINEAR.has(type)) { e.points = [[0, 0], [0, 0]]; e.start = null; e.end = null; e.label = ''; e.fontSize = 18; }
   if (type === 'freedraw') e.points = [[0, 0]];
   if (type === 'text') { e.text = ''; e.fontSize = s.fontSize; e.w = 0; e.h = s.fontSize * LINE_H; }
@@ -272,6 +274,11 @@ function applyProps(e, r, isNew = false) {
   if (typeof r.by === 'string') e.by = r.by;
 
   if (e.type === 'text') { if ((v = pick('text', 'label', 'content')) !== undefined) e.text = String(v ?? ''); }
+  else if (e.type === 'todo') {
+    if ((v = pick('title', 'label', 'name')) !== undefined) e.title = String(v ?? '');
+    if (Array.isArray(v = pick('items', 'tasks'))) e.items = v.map(todoItem).filter(Boolean);
+    else if ((v = pick('text')) !== undefined) Object.assign(e, parseTodo(String(v ?? ''), e.title));
+  }
   else if (BOX.has(e.type) || LINEAR.has(e.type)) { if ((v = pick('label', 'text')) !== undefined) e.label = String(v ?? ''); }
 
   if (BOX.has(e.type)) {
@@ -279,6 +286,7 @@ function applyProps(e, r, isNew = false) {
     if ((v = num(pick('h', 'height'))) !== undefined) e.h = v;
   }
   if (e.type === 'text') measureText(e);
+  if (e.type === 'todo') fitTodo(e);
 
   const x = num(pick('x')), y = num(pick('y'));
   if (x !== undefined) e.x = x;
@@ -330,8 +338,15 @@ function autoPlace(e) {
     placeRelative(e, { dir: 'right', ref: lastPlaced.id, gap: 110 });
     return;
   }
-  const c = toWorld({ x: view.w / 2, y: view.h / 2 });
+  // Otherwise: below everything already on the board, so nothing gets covered.
+  const others = unionBounds(state.elements.filter(o => o !== e));
   const eb = bounds(e);
+  if (others) {
+    e.x += round(others.x) - eb.x;
+    e.y += round(others.y + others.h + 80) - eb.y;
+    return;
+  }
+  const c = toWorld({ x: view.w / 2, y: view.h / 2 });
   e.x += round(c.x - eb.w / 2) - eb.x;
   e.y += round(c.y - eb.h / 2) - eb.y;
 }
@@ -368,6 +383,58 @@ function sanitize(list, { keepIds = true } = {}) {
   }
   for (const e of out) delete e._src;
   return out;
+}
+
+// ───────────────────────── to-do lists ─────────────────────────
+const todoItem = it => (typeof it === 'string' ? { text: it, done: false }
+  : it && typeof it === 'object' ? { text: String(it.text ?? it.title ?? ''), done: !!(it.done ?? it.checked) } : null);
+// "Title\n[ ] task\n[x] done task" ⇄ { title, items }. Plain lines become unchecked tasks.
+function parseTodo(text, fallbackTitle = 'To-do') {
+  let title = null;
+  const items = [];
+  for (const raw of String(text).split('\n')) {
+    const l = raw.trim();
+    if (!l) continue;
+    const m = /^(?:[-*•]\s*)?\[( |x|X|✓)?\]\s*(.*)$/.exec(l);
+    if (m) { items.push({ text: m[2], done: !!m[1] && m[1] !== ' ' }); continue; }
+    if (title === null && !items.length) { title = l.replace(/^#+\s*/, ''); continue; }
+    items.push({ text: l.replace(/^[-*•]\s+/, ''), done: false });
+  }
+  return { title: title ?? fallbackTitle, items };
+}
+const todoText = e => [e.title, ...e.items.map(i => `${i.done ? '[x]' : '[ ]'} ${i.text}`)].join('\n');
+function todoLayout(e) {
+  const fs = e.fontSize || 18, lh = fs * LINE_H, w = Math.max(Math.abs(e.w), 160);
+  const tfs = Math.round(fs * 1.3), tlh = tfs * LINE_H;
+  const titleLines = wrapLines(e.title || 'To-do', `${tfs}px ${FONT}`, w - 32);
+  let y = 14 + titleLines.length * tlh + 12;
+  const divider = y - 6;
+  const rows = e.items.map(it => {
+    const lines = wrapLines(it.text || ' ', `${fs}px ${FONT}`, w - 60);
+    const r = { y, lines, done: it.done };
+    y += lines.length * lh + 6;
+    return r;
+  });
+  if (!rows.length) y += lh + 6;
+  return { fs, lh, tfs, tlh, w, titleLines, divider, rows, h: y + 10 };
+}
+function fitTodo(e) {
+  if (e.type !== 'todo') return;
+  e.w = Math.max(Math.abs(e.w) || DEFAULT_SIZE.todo[0], 160);
+  e.h = todoLayout(e).h;
+}
+// Index of the checkbox under p, or -1.
+function todoCheckAt(e, p) {
+  if (e?.type !== 'todo') return -1;
+  const L = getCache(e).todo, lx = p.x - e.x, ly = p.y - e.y;
+  if (lx < 6 || lx > 42) return -1;
+  return L.rows.findIndex(r => ly >= r.y - 3 && ly <= r.y + L.lh + 3);
+}
+function toggleTodo(e, i, done) {
+  const it = e.items[i];
+  if (!it) throw new Error(`${e.id} has no item ${i + 1}`);
+  it.done = done ?? !it.done;
+  e.version++;
 }
 
 // ───────────────────────── labels & bindings ─────────────────────────
@@ -497,6 +564,16 @@ function buildDrawables(e) {
   const o = roughOpts(e);
   switch (e.type) {
     case 'rectangle': case 'note': return [gen.rectangle(0, 0, e.w, e.h, o)];
+    case 'todo': {
+      const L = todoLayout(e), thin = { ...o, fill: undefined, strokeWidth: Math.max(1, e.strokeWidth * 0.6) };
+      const d = [gen.rectangle(0, 0, e.w, L.h, o), gen.line(14, L.divider, e.w - 14, L.divider, thin)];
+      for (const r of L.rows) {
+        const cy = r.y + (L.lh - 16) / 2;
+        d.push(gen.rectangle(16, cy, 16, 16, { ...thin, strokeWidth: 1.5 }));
+        if (r.done) d.push(gen.linearPath([[19, cy + 8], [23, cy + 13], [31, cy + 2]], { ...thin, strokeWidth: 2.2, roughness: Math.min(e.roughness, 1) }));
+      }
+      return d;
+    }
     case 'ellipse': return [gen.ellipse(e.w / 2, e.h / 2, Math.abs(e.w), Math.abs(e.h), o)];
     case 'diamond': return [gen.polygon([[e.w / 2, 0], [e.w, e.h / 2], [e.w / 2, e.h], [0, e.h / 2]], o)];
     case 'line': return [gen.linearPath(e.points, o)];
@@ -534,6 +611,7 @@ function getCache(e) {
   if (c && c.v === e.version && c.e === e) return c;
   c = { v: e.version, e };
   if (e.type === 'freedraw') { c.dStr = freedrawPathD(e.points); c.path = new Path2D(c.dStr); }
+  else if (e.type === 'todo') { c.todo = todoLayout(e); e.h = c.todo.h; c.d = buildDrawables(e); }
   else if (e.type !== 'text') { c.d = buildDrawables(e); c.label = labelLayout(e); }
   cache.set(e.id, c);
   return c;
@@ -550,6 +628,29 @@ function drawLabel(c, e) {
   }
   c.fillStyle = e.strokeColor;
   L.lines.forEach((l, i) => c.fillText(l, L.x, L.y + i * L.lh + L.fs * 0.1));
+}
+function drawTodoText(c, e) {
+  const L = getCache(e).todo;
+  c.textBaseline = 'top';
+  c.textAlign = 'left';
+  c.fillStyle = e.strokeColor;
+  c.font = `${L.tfs}px ${FONT}`;
+  L.titleLines.forEach((l, i) => c.fillText(l, 16, 14 + i * L.tlh + L.tfs * 0.1));
+  c.font = `${L.fs}px ${FONT}`;
+  if (!L.rows.length) {
+    c.save(); c.globalAlpha *= 0.45;
+    c.fillText('Double-click to add tasks', 16, L.divider + 10);
+    c.restore();
+  }
+  for (const r of L.rows) {
+    c.save();
+    if (r.done) c.globalAlpha *= 0.5;
+    r.lines.forEach((l, i) => {
+      c.fillText(l, 44, r.y + i * L.lh + L.fs * 0.1);
+      if (r.done) c.fillRect(44, r.y + i * L.lh + L.lh * 0.55, c.measureText(l).width, Math.max(1.2, L.fs / 14));
+    });
+    c.restore();
+  }
 }
 function drawElement(c, r, e) {
   const isEditing = editing && editing.el === e;
@@ -574,7 +675,7 @@ function drawElement(c, r, e) {
     }
     if (e.strokeStyle === 'dotted') c.lineCap = 'round';
     for (const d of getCache(e).d) r.draw(d);
-    if (!isEditing) drawLabel(c, e);
+    if (!isEditing) e.type === 'todo' ? drawTodoText(c, e) : drawLabel(c, e);
   }
   c.restore();
 }
@@ -600,6 +701,20 @@ function drawSelection() {
     ctx.setLineDash([]);
     ctx.lineWidth = 1 / z;
   }
+  // Everyone else's selection, in their color.
+  for (const p of peers.values()) {
+    if (p.file !== current || !p.sel?.length) continue;
+    ctx.strokeStyle = p.color;
+    ctx.lineWidth = 2 / z;
+    for (const id of p.sel) {
+      const e = findEl(id);
+      if (!e) continue;
+      const b = bounds(e);
+      ctx.strokeRect(b.x - pad, b.y - pad, b.w + pad * 2, b.h + pad * 2);
+    }
+  }
+  ctx.strokeStyle = ACCENT;
+  ctx.lineWidth = 1 / z;
   const sel = selectedEls();
   if (!sel.length || editing) { ctx.restore(); return; }
   if (sel.length === 1 && LINEAR.has(sel[0].type)) {
@@ -685,6 +800,7 @@ function render() {
   }
   $('#hint').textContent = state.elements.length || action ? '' : HINTS[state.tool] || '';
   if (outlineDirty) renderOutline();
+  positionCursors();
 }
 
 function resize() {
@@ -752,42 +868,62 @@ function loadCam(path) {
 }
 
 // ───────────────────────── history ─────────────────────────
-let hist = [], hIdx = -1;
+// Undo only covers *your* changes, per element — undoing never reverts someone else's work.
+const ser = e => JSON.stringify(e, (k, v) => (k === 'version' ? undefined : v));
+const snapshot = () => ({ map: new Map(state.elements.map(e => [e.id, ser(e)])), order: state.elements.map(e => e.id) });
+let committed = new Map(), committedOrder = [];
+let undoStack = [], redoStack = [];
 function resetHistory() {
   syncBindings();
-  hist = [JSON.stringify(state.elements)];
-  hIdx = 0;
+  ({ map: committed, order: committedOrder } = snapshot());
+  undoStack = []; redoStack = [];
+  resetSent();
   updateUndoButtons();
+  markOutline();
+}
+// Accept the current elements as the new baseline without recording an undo step (remote changes).
+function absorb() {
+  syncBindings();
+  ({ map: committed, order: committedOrder } = snapshot());
+  resetSent();
   markOutline();
 }
 function commit({ save = true } = {}) {
   syncBindings();
-  const snap = JSON.stringify(state.elements);
-  if (snap === hist[hIdx]) return;
-  hist = hist.slice(0, hIdx + 1);
-  hist.push(snap);
-  if (hist.length > 200) hist.shift();
-  hIdx = hist.length - 1;
+  const { map, order } = snapshot();
+  const before = new Map(), after = new Map();
+  for (const [id, v] of map) if (committed.get(id) !== v) { before.set(id, committed.get(id) ?? null); after.set(id, v); }
+  for (const [id, v] of committed) if (!map.has(id)) { before.set(id, v); after.set(id, null); }
+  const orderChanged = order.join('\n') !== committedOrder.join('\n');
+  if (!after.size && !orderChanged) return;
+  undoStack.push({ before, after, orderBefore: committedOrder, orderAfter: order });
+  if (undoStack.length > 200) undoStack.shift();
+  redoStack = [];
+  committed = map; committedOrder = order;
   updateUndoButtons();
   markOutline();
   if (save) saveSoon();
 }
-function restoreHistory() {
-  state.elements = JSON.parse(hist[hIdx]);
-  cache.clear();
-  const ids = new Set(state.elements.map(e => e.id));
-  state.selected = new Set([...state.selected].filter(id => ids.has(id)));
-  updateUndoButtons();
-  markOutline();
-  syncProps();
-  requestRender();
+function applyRecord(rec, order) {
+  const map = new Map(state.elements.map(e => [e.id, e]));
+  for (const [id, v] of rec) {
+    if (v == null) map.delete(id);
+    else { const e = JSON.parse(v); e.version = (map.get(id)?.version || 0) + 1; map.set(id, e); }
+  }
+  const ids = order.filter(id => map.has(id)), seen = new Set(ids);
+  for (const id of map.keys()) if (!seen.has(id)) ids.push(id);
+  state.elements = ids.map(id => map.get(id));
+  ({ map: committed, order: committedOrder } = snapshot());
+  const live = new Set(ids);
+  state.selected = new Set([...state.selected].filter(id => live.has(id)));
+  updateUndoButtons(); markOutline(); syncProps(); requestRender();
   saveSoon();
 }
-function undo() { if (editing) commitText(); if (hIdx > 0) { hIdx--; restoreHistory(); } }
-function redo() { if (hIdx < hist.length - 1) { hIdx++; restoreHistory(); } }
+function undo() { if (editing) commitText(); const step = undoStack.pop(); if (!step) return; redoStack.push(step); applyRecord(step.before, step.orderBefore); }
+function redo() { const step = redoStack.pop(); if (!step) return; undoStack.push(step); applyRecord(step.after, step.orderAfter); }
 function updateUndoButtons() {
-  $('#undoBtn').disabled = hIdx <= 0;
-  $('#redoBtn').disabled = hIdx >= hist.length - 1;
+  $('#undoBtn').disabled = !undoStack.length;
+  $('#redoBtn').disabled = !redoStack.length;
 }
 
 // ───────────────────────── tools & cursor ─────────────────────────
@@ -815,7 +951,11 @@ function updateCursor(p = hoverPoint) {
   else if (p) {
     const h = hitHandle(p);
     if (h) c = h.kind === 'point' ? 'move' : RESIZE_CURSORS[h.handle];
-    else if (hitTest(p) || insideSelection(p)) c = 'move';
+    else {
+      const t = hitTest(p);
+      if (t && todoCheckAt(t, p) >= 0) c = 'pointer';
+      else if (t || insideSelection(p)) c = 'move';
+    }
   }
   canvas.style.cursor = c;
 }
@@ -877,6 +1017,13 @@ function selectDown(ev, p) {
     return;
   }
   const hit = hitTest(p);
+  const box = ev.shiftKey ? -1 : todoCheckAt(hit, p);
+  if (box >= 0) {
+    toggleTodo(hit, box);
+    state.selected = new Set([hit.id]);
+    commit(); syncProps(); requestRender();
+    return;
+  }
   if (hit || insideSelection(p)) {
     if (hit && ev.shiftKey) {
       if (state.selected.has(hit.id)) { state.selected.delete(hit.id); syncProps(); requestRender(); return; }
@@ -898,6 +1045,7 @@ canvas.addEventListener('pointermove', ev => {
   const s = pointerPos(ev), p = toWorld(s);
   hoverPoint = p;
   $('#statusPos').textContent = `x ${round(p.x)}, y ${round(p.y)}`;
+  sendPresence();
   if (!action) { updateCursor(p); return; }
   const a = action;
   switch (a.type) {
@@ -947,6 +1095,7 @@ canvas.addEventListener('pointermove', ev => {
     }
     case 'erase': eraseAt(p); break;
   }
+  if (a.type !== 'pan' && a.type !== 'marquee') liveSend();
   requestRender();
 });
 
@@ -955,7 +1104,7 @@ function updateCreate(a, p, ev) {
   let dx = p.x - a.start.x, dy = p.y - a.start.y;
   if (BOX.has(e.type)) {
     if (ev.shiftKey) { const m = Math.max(Math.abs(dx), Math.abs(dy)); dx = Math.sign(dx || 1) * m; dy = Math.sign(dy || 1) * m; }
-    e.w = dx; e.h = dy;
+    e.w = dx; e.h = e.type === 'todo' ? todoLayout(e).h : dy;
   } else if (LINEAR.has(e.type)) {
     if (ev.shiftKey) [dx, dy] = snapAngle(dx, dy);
     e.points[1] = [dx, dy];
@@ -990,6 +1139,7 @@ function applyResize(a, p, keepRatio) {
   for (const { e, o } of a.orig) {
     if (BOX.has(o.type)) {
       e.x = tx(o.x); e.y = ty(o.y); e.w = o.w * sx; e.h = o.h * sy;
+      if (o.type === 'todo') { normalize(e); fitTodo(e); }
     } else if (o.points) {
       e.x = tx(o.x); e.y = ty(o.y);
       e.points = o.points.map(([px, py]) => [px * sx, py * sy]);
@@ -1022,7 +1172,11 @@ function onPointerUp() {
   switch (a.type) {
     case 'create': {
       const e = a.el, b = bounds(e);
-      if (e.type === 'note' && b.w < 10 && b.h < 10) {
+      if (e.type === 'todo') {
+        if (b.w < 10) e.w = DEFAULT_SIZE.todo[0];
+        normalize(e);
+        fitTodo(e);
+      } else if (e.type === 'note' && b.w < 10 && b.h < 10) {
         [e.w, e.h] = DEFAULT_SIZE.note;
         e.version++;
       } else if (e.type !== 'freedraw' && b.w < 3 && b.h < 3) {
@@ -1040,7 +1194,7 @@ function onPointerUp() {
         if (!state.locked) setTool('select');
       }
       commit();
-      if (e.type === 'note') startEdit(e, 'label');
+      if (e.type === 'note' || e.type === 'todo') startEdit(e);
       break;
     }
     case 'move': if (a.moved) commit(); break;
@@ -1061,14 +1215,14 @@ function onPointerUp() {
 }
 canvas.addEventListener('pointerup', onPointerUp);
 canvas.addEventListener('pointercancel', onPointerUp);
-canvas.addEventListener('pointerleave', () => { $('#statusPos').textContent = ''; });
+canvas.addEventListener('pointerleave', () => { $('#statusPos').textContent = ''; hoverPoint = null; sendPresence(true); });
 
 canvas.addEventListener('dblclick', ev => {
   if (state.tool !== 'select') return;
   const p = toWorld(pointerPos(ev));
   const hit = hitTest(p);
   if (hit?.type === 'text') return startEdit(hit, 'text');
-  if (hit && (BOX.has(hit.type) || LINEAR.has(hit.type))) return startEdit(hit, 'label');
+  if (hit && (BOX.has(hit.type) || LINEAR.has(hit.type))) return startEdit(hit);
   const el = createElement('text', p.x, p.y - state.style.fontSize * LINE_H / 2);
   state.elements.push(el);
   startEdit(el, 'text');
@@ -1090,13 +1244,14 @@ canvas.addEventListener('wheel', ev => {
 }, { passive: false });
 
 // ───────────────────────── text & label editing ─────────────────────────
-function startEdit(el, field = el.type === 'text' ? 'text' : 'label') {
+function startEdit(el, field = el.type === 'text' ? 'text' : el.type === 'todo' ? 'todo' : 'label') {
   if (editing) commitText();
   editing = { el, field };
   state.selected = new Set([el.id]);
-  textEditor.value = el[field] || '';
+  textEditor.value = field === 'todo' ? todoText(el) : el[field] || '';
   textEditor.style.display = 'block';
-  textEditor.style.whiteSpace = field === 'label' && BOX.has(el.type) ? 'pre-wrap' : 'pre';
+  textEditor.classList.toggle('card', field === 'todo');
+  textEditor.style.whiteSpace = field === 'text' || LINEAR.has(el.type) ? 'pre' : 'pre-wrap';
   positionEditor();
   syncProps();
   requestRender();
@@ -1110,6 +1265,9 @@ function positionEditor() {
   let left, top, width, height, align = 'left';
   if (field === 'text') {
     left = e.x; top = e.y; width = Math.max(e.w + fs, 20); height = Math.max(e.h, lh);
+  } else if (field === 'todo') {
+    left = e.x; top = e.y; width = Math.max(e.w, 240);
+    height = Math.max(e.h, (textEditor.value.split('\n').length + 1) * lh + 28);
   } else {
     const L = labelLayout(e, textEditor.value || ' ');
     width = L.w + (LINEAR.has(e.type) ? fs : 2);
@@ -1132,10 +1290,12 @@ function positionEditor() {
 textEditor.addEventListener('input', () => {
   if (!editing) return;
   const { el, field } = editing;
-  el[field] = textEditor.value;
+  if (field === 'todo') { Object.assign(el, parseTodo(textEditor.value, el.title)); fitTodo(el); }
+  else el[field] = textEditor.value;
   if (field === 'text') measureText(el);
   el.version++;
   positionEditor();
+  liveSend();
   requestRender();
 });
 textEditor.addEventListener('keydown', ev => {
@@ -1154,10 +1314,15 @@ function commitText() {
     e.text = v;
     if (!v.trim()) removeElements(new Set([e.id]));
     else { measureText(e); state.selected = new Set([e.id]); }
+  } else if (field === 'todo') {
+    Object.assign(e, parseTodo(v, e.title));
+    fitTodo(e);
+    state.selected = new Set([e.id]);
   } else {
     e.label = v.trim() ? v : '';
     state.selected = new Set([e.id]);
   }
+  textEditor.classList.remove('card');
   e.version++;
   commit();
   syncProps();
@@ -1266,6 +1431,7 @@ const props = $('#props');
 function syncProps() {
   const sel = selectedEls();
   updateStatusSel(sel);
+  sendPresence();
   markOutline();
   const show = sel.length > 0 || TYPES.has(state.tool);
   props.classList.toggle('hidden', !show);
@@ -1575,7 +1741,19 @@ async function openFile(path) {
   if (cam) { state.cam = cam; afterCameraChange(); } else fitToContent(state.elements);
   setStatus(savedLabel());
   requestRender();
+  sendPresence(true);
+  await normalizeStored(path, res);
   return true;
+}
+// Files written by hand or by agents may lack ids; store the normalized version so live edits line up.
+async function normalizeStored(path, res) {
+  const raw = Array.isArray(res.data?.elements) ? res.data.elements : [];
+  if (backend === LocalBackend || path !== current) return;
+  if (raw.length === state.elements.length && raw.every((r, i) => r?.id === state.elements[i].id)) return;
+  try {
+    lastMtime = await backend.write(path, serialize(state.elements), res.mtime);
+    resetSent();
+  } catch { /* someone else saved first; their version will arrive */ }
 }
 async function openFallback() {
   const files = [...entries.values()].filter(x => x.type === 'file').sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
@@ -1583,6 +1761,7 @@ async function openFallback() {
   else await newFile('', 'Untitled');
 }
 function saveSoon() {
+  if (liveReady()) { liveSend(); setStatus('Live'); return; }
   dirty = true;
   setStatus('Editing…');
   clearTimeout(saveTimer);
@@ -1611,7 +1790,7 @@ function saveCurrent() {
         cache.clear();
         const ids = new Set(els.map(e => e.id));
         state.selected = new Set([...state.selected].filter(id => ids.has(id)));
-        commit({ save: false });
+        absorb();
         m = await backend.write(path, serialize(els), res.mtime);
         snapBase(els);
         merged = true;
@@ -1711,22 +1890,237 @@ async function deletePath(path, ask = true) {
   return true;
 }
 
-// Live updates: the hosted server pushes a message whenever anything in the space changes.
+// ───────────── real-time collaboration ─────────────
+// The hosted server relays element edits (~30/s while dragging) and everyone's cursor over one WebSocket.
 let socket = null, wsLive = false, wsRetry = 0, lastPoll = 0;
+const peers = new Map();   // id → { id, name, color, file, x, y, sel, seen }
+const PEER_COLORS = ['#e8590c', '#1c7ed6', '#2f9e44', '#ae3ec9', '#f08c00', '#0c8599', '#e03131', '#5f3dc4'];
+const me = loadMe();
+function loadMe() {
+  const fromUrl = new URLSearchParams(location.search).get('name');
+  const saved = readJSON('inkboard.me', null);
+  const adj = ['Swift', 'Calm', 'Bright', 'Clever', 'Quiet', 'Bold', 'Lucky', 'Merry', 'Brave', 'Sunny'];
+  const animal = ['Otter', 'Fox', 'Panda', 'Koala', 'Heron', 'Lynx', 'Robin', 'Whale', 'Badger', 'Owl'];
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const m = saved?.name ? saved : { name: `${pick(adj)} ${pick(animal)}`, color: pick(PEER_COLORS) };
+  if (fromUrl) m.name = fromUrl.slice(0, 40);
+  try { localStorage.setItem('inkboard.me', JSON.stringify(m)); } catch { /* ignore */ }
+  return m;
+}
+function setMyName(name) {
+  me.name = String(name || '').trim().slice(0, 40) || me.name;
+  try { localStorage.setItem('inkboard.me', JSON.stringify(me)); } catch { /* ignore */ }
+  renderPeers();
+  sendPresence(true);
+  return me.name;
+}
+const liveReady = () => wsLive && socket?.readyState === 1 && !!current;
+const wsSend = msg => { if (socket?.readyState === 1) socket.send(JSON.stringify(msg)); };
+
 function connectLive() {
   if (backend !== ServerBackend || !backend.ws || !backend.space) return;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   socket = new WebSocket(`${proto}://${location.host}/api/ws?space=${encodeURIComponent(backend.space)}`);
-  socket.onopen = () => { wsRetry = 0; wsLive = true; updateStorageLabel(); poll(); };
-  socket.onmessage = ev => { if (ev.data !== 'pong') poll(); };
+  socket.onopen = () => {
+    wsRetry = 0; wsLive = true;
+    wsSend({ t: 'hello', ...presencePayload() });
+    updateStorageLabel();
+    poll();
+  };
+  socket.onmessage = ev => {
+    if (ev.data === 'pong') return;
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch { return; }
+    onLiveMessage(msg);
+  };
   socket.onclose = () => {
     wsLive = false;
+    peers.clear();
+    renderPeers();
     updateStorageLabel();
-    setTimeout(connectLive, Math.min(30000, 1000 * 2 ** wsRetry++));
+    if (dirty) saveSoon();
+    setTimeout(connectLive, Math.min(15000, 500 * 2 ** wsRetry++));
   };
   socket.onerror = () => socket.close();
 }
 setInterval(() => { if (socket?.readyState === 1) socket.send('ping'); }, 25000);
+
+function onLiveMessage(msg) {
+  switch (msg.t) {
+    case 'ops': applyRemoteOps(msg); break;
+    case 'ack': if (msg.file === current) lastMtime = Math.max(lastMtime || 0, msg.mtime); break;
+    case 'peers':
+      me.id = msg.you;
+      peers.clear();
+      for (const p of msg.peers || []) peers.set(p.id, { ...p, seen: Date.now() });
+      renderPeers(); requestRender();
+      break;
+    case 'presence': {
+      if (!msg.id || msg.id === me.id) break;
+      const prev = peers.get(msg.id);
+      peers.set(msg.id, { ...msg, seen: Date.now() });
+      if (!prev || prev.name !== msg.name || prev.color !== msg.color || prev.file !== msg.file) renderPeers();
+      if (!prev || String(prev.sel) !== String(msg.sel)) requestRender();
+      positionCursors();
+      break;
+    }
+    case 'leave': peers.delete(msg.id); renderPeers(); requestRender(); break;
+    case 'change': case 'tree': poll(); break;
+    case 'error': setStatus(`Sync error: ${msg.message}`); break;
+  }
+}
+
+// What the server already has, so we only send differences.
+let sentMap = new Map(), sentOrder = [];
+function resetSent() {
+  sentMap = new Map(state.elements.map(e => [e.id, ser(e)]));
+  sentOrder = state.elements.map(e => e.id);
+}
+let lastSend = 0, sendTimer = null;
+function liveSend() {
+  if (!liveReady()) return;
+  const now = performance.now();
+  if (now - lastSend < 30) {
+    if (!sendTimer) sendTimer = setTimeout(() => { sendTimer = null; liveSend(); }, 30 - (now - lastSend));
+    return;
+  }
+  lastSend = now;
+  syncBindings();
+  const cur = new Map(), upserts = [], deletes = [];
+  for (const e of state.elements) {
+    const v = ser(e);
+    cur.set(e.id, v);
+    if (sentMap.get(e.id) !== v) upserts.push(JSON.parse(v));
+  }
+  for (const id of sentMap.keys()) if (!cur.has(id)) deletes.push(id);
+  const order = state.elements.map(e => e.id);
+  const orderChanged = order.join('\n') !== sentOrder.join('\n');
+  if (!upserts.length && !deletes.length && !orderChanged) return;
+  wsSend({ t: 'ops', file: current, upserts, deletes, order: orderChanged ? order : undefined });
+  sentMap = cur;
+  sentOrder = order;
+}
+function applyRemoteOps(msg) {
+  if (msg.file !== current) return;
+  lastMtime = Math.max(lastMtime || 0, msg.mtime || 0);
+  const en = entries.get(current);
+  if (en) en.mtime = Math.max(en.mtime || 0, msg.mtime || 0);
+  // Never yank an element out from under your own hands.
+  const busy = new Set();
+  if (editing) busy.add(editing.el.id);
+  if (action?.el) busy.add(action.el.id);
+  for (const o of action?.orig || []) busy.add(o.e.id);
+  const map = new Map(state.elements.map(e => [e.id, e]));
+  for (const raw of msg.upserts || []) {
+    if (!raw || busy.has(raw.id)) continue;
+    const e = fromSpec(raw, new Set(), true);
+    if (!e || e.id !== raw.id) continue;
+    map.set(e.id, e);
+    const v = ser(e);
+    committed.set(e.id, v);
+    sentMap.set(e.id, v);
+  }
+  for (const id of msg.deletes || []) {
+    if (busy.has(id)) continue;
+    map.delete(id); committed.delete(id); sentMap.delete(id);
+  }
+  const ids = state.elements.map(e => e.id).filter(id => map.has(id)), seen = new Set(ids);
+  for (const id of map.keys()) if (!seen.has(id)) ids.push(id);
+  if (msg.order) {
+    const pos = new Map(msg.order.map((id, i) => [id, i]));
+    ids.sort((a, b) => (pos.get(a) ?? 1e9) - (pos.get(b) ?? 1e9));
+  }
+  state.elements = ids.map(id => map.get(id));
+  committedOrder = ids.filter(id => committed.has(id));
+  sentOrder = ids.filter(id => sentMap.has(id));
+  state.selected = new Set([...state.selected].filter(id => map.has(id)));
+  markOutline();
+  syncProps();
+  requestRender();
+}
+
+// ───────────── presence: cursors, avatars, selections ─────────────
+const presencePayload = () => ({
+  name: me.name, color: me.color, file: current,
+  x: hoverPoint ? Math.round(hoverPoint.x) : null, y: hoverPoint ? Math.round(hoverPoint.y) : null,
+  sel: [...state.selected].slice(0, 20),
+});
+let lastPresence = 0, presenceTimer = null;
+function sendPresence(force) {
+  if (!wsLive) return;
+  const now = performance.now();
+  if (!force && now - lastPresence < 30) {
+    if (!presenceTimer) presenceTimer = setTimeout(() => { presenceTimer = null; sendPresence(true); }, 30);
+    return;
+  }
+  lastPresence = now;
+  wsSend({ t: 'presence', ...presencePayload() });
+}
+const initials = n => n.split(/\s+/).map(w => w.replace(/[^\p{L}\p{N}]/gu, '')).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?';
+const CURSOR_SVG = '<svg viewBox="0 0 24 24"><path d="M4 2.5l15 8.2-6.6 1.9-3 6.3z"/></svg>';
+function renderPeers() {
+  const box = $('#peers');
+  const others = [...peers.values()];
+  const shown = others.slice(0, 4);
+  box.innerHTML =
+    shown.map(p => `<button class="avatar" style="--c:${esc(p.color)}" data-peer="${esc(p.id)}" title="${esc(p.name)}${p.file && p.file !== current ? ` — on ${esc(baseOf(p.file).replace(/\.json$/i, ''))}` : ''} · click to jump to them">${esc(initials(p.name))}${p.file && p.file !== current ? '<i></i>' : ''}</button>`).join('') +
+    (others.length > 4 ? `<span class="avatar more">+${others.length - 4}</span>` : '') +
+    `<button class="avatar me" style="--c:${esc(me.color)}" data-cmd="rename-me" title="You (${esc(me.name)}) · click to change your name">${esc(initials(me.name))}</button>`;
+  box.classList.toggle('hidden', !wsLive);
+  // Cursor elements
+  const layer = $('#cursors');
+  for (const el of [...layer.children]) if (!peers.has(el.dataset.id)) el.remove();
+  for (const p of others) {
+    let el = layer.querySelector(`[data-id="${CSS.escape(p.id)}"]`);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'cursor';
+      el.dataset.id = p.id;
+      el.innerHTML = CURSOR_SVG + '<span></span>';
+      layer.appendChild(el);
+    }
+    el.style.setProperty('--c', p.color);
+    el.querySelector('span').textContent = p.name;
+  }
+  positionCursors();
+}
+function positionCursors() {
+  const z = state.cam.zoom, now = Date.now();
+  for (const el of $('#cursors').children) {
+    const p = peers.get(el.dataset.id);
+    const show = p && p.file === current && p.x != null && p.y != null;
+    el.classList.toggle('hidden', !show);
+    if (!show) continue;
+    el.style.transform = `translate(${(p.x - state.cam.x) * z}px, ${(p.y - state.cam.y) * z}px)`;
+    el.classList.toggle('idle', now - p.seen > 8000);
+  }
+}
+setInterval(positionCursors, 2000);
+$('#peers').addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-peer]');
+  const p = b && peers.get(b.dataset.peer);
+  if (!p) return;
+  if (p.file && p.file !== current && entries.has(p.file)) await openFile(p.file);
+  if (p.x != null) {
+    state.cam.x = p.x - view.w / 2 / state.cam.zoom;
+    state.cam.y = p.y - view.h / 2 / state.cam.zoom;
+    afterCameraChange();
+  }
+});
+function openNamePopover() {
+  const pop = $('#namePop');
+  pop.classList.remove('hidden');
+  const input = $('#nameInput');
+  input.value = me.name;
+  input.focus();
+  input.select();
+}
+$('#nameInput').addEventListener('keydown', ev => {
+  ev.stopPropagation();
+  if (ev.key === 'Enter') { setMyName(ev.target.value); $('#namePop').classList.add('hidden'); }
+  if (ev.key === 'Escape') $('#namePop').classList.add('hidden');
+});
+$('#nameInput').addEventListener('blur', ev => { setMyName(ev.target.value); $('#namePop').classList.add('hidden'); });
 
 // Picks up changes made outside this tab (other people, agents writing files, other tabs).
 let polling = false, pollAgain = false;
@@ -1748,7 +2142,7 @@ async function poll() {
       toast(`“${baseOf(current)}” was removed`);
       current = null;
       await openFallback();
-    } else if (entries.get(current).mtime !== lastMtime) {
+    } else if ((entries.get(current).mtime || 0) > (lastMtime || 0)) {
       await reloadCurrent();
     }
   } catch { /* offline — try again next tick */ }
@@ -1769,10 +2163,11 @@ async function reloadCurrent() {
   cache.clear();
   const ids = new Set(state.elements.map(e => e.id));
   state.selected = new Set([...state.selected].filter(id => ids.has(id)));
-  commit({ save: false });
+  absorb();
   syncProps();
   requestRender();
   setStatus(backend.space ? 'Updated live' : 'Updated from disk');
+  await normalizeStored(path, res);
 }
 
 function setStatus(s) { $('#saveStatus').textContent = s; }
@@ -2019,6 +2414,15 @@ function svgString(els) {
     if (e.opacity < 100) g.setAttribute('opacity', e.opacity / 100);
     if (e.type === 'text') {
       g.appendChild(textNode(e.text.split('\n'), 0, 0, e.fontSize, e.fontSize * LINE_H, e.strokeColor, 'start'));
+    } else if (e.type === 'todo') {
+      const L = getCache(e).todo;
+      for (const d of L ? getCache(e).d : []) g.appendChild(rs.draw(d));
+      g.appendChild(textNode(L.titleLines, 16, 14, L.tfs, L.tlh, e.strokeColor, 'start'));
+      for (const r of L.rows) {
+        const t = textNode(r.lines, 44, r.y, L.fs, L.lh, e.strokeColor, 'start');
+        if (r.done) { t.setAttribute('opacity', 0.5); t.setAttribute('text-decoration', 'line-through'); }
+        g.appendChild(t);
+      }
     } else if (e.type === 'freedraw') {
       const path = document.createElementNS(NS, 'path');
       path.setAttribute('d', getCache(e).dStr);
@@ -2115,8 +2519,9 @@ $('#stage').addEventListener('drop', async ev => {
 // ───────────────────────── outline & status (review aids) ─────────────────────────
 let outlineDirty = true;
 function markOutline() { outlineDirty = true; requestRender(); }
+const todoSummary = e => `${e.title} (${e.items.filter(i => i.done).length}/${e.items.length} done)`;
 function snippet(e) {
-  const t = e.type === 'text' ? e.text : e.label;
+  const t = e.type === 'text' ? e.text : e.type === 'todo' ? todoSummary(e) : e.label;
   if (t) return t.replace(/\s+/g, ' ').slice(0, 48);
   if (LINEAR.has(e.type) && (e.start || e.end)) return `${e.start || '·'} → ${e.end || '·'}`;
   return '';
@@ -2151,7 +2556,7 @@ $('#outlineList').addEventListener('dblclick', ev => {
 });
 function describe(e) {
   const b = bounds(e);
-  const t = e.type === 'text' ? e.text : e.label;
+  const t = e.type === 'text' ? e.text : e.type === 'todo' ? todoSummary(e) : e.label;
   const link = LINEAR.has(e.type) && (e.start || e.end) ? ` ${e.start || '·'}→${e.end || '·'}` : '';
   return `${e.id} ${e.type} at (${round(b.x)}, ${round(b.y)}) ${round(b.w)}×${round(b.h)}${link}${t ? ` “${t.replace(/\n/g, ' ').slice(0, 60)}”` : ''}`;
 }
@@ -2208,6 +2613,7 @@ const summary = e => {
   const b = bounds(e);
   const o = { id: e.id, type: e.type, x: round(b.x), y: round(b.y), w: round(b.w), h: round(b.h) };
   if (e.type === 'text') o.text = e.text; else if (e.label) o.label = e.label;
+  if (e.type === 'todo') { o.title = e.title; o.items = e.items.map(i => ({ ...i })); }
   if (LINEAR.has(e.type)) { if (e.start) o.from = e.start; if (e.end) o.to = e.end; }
   if (e.by) o.by = e.by;
   return o;
@@ -2258,6 +2664,8 @@ const API_HELP = `window.board — drive Inkboard from JavaScript
   board.files.list() .open(path) .create(name, folder) .mkdir(path) .rename(path, name) .move(path, folder) .remove(path)
   board.export.png() → data URL   board.export.svg() → string   board.export.json() → string
   board.shareUrl() → link that opens this board for anyone, with live updates
+  board.add({type:'todo', title:'Launch', items:['Write docs', {text:'Ship', done:true}]})   board.check(id, 1)
+  board.setName('Claude (agent)')   name shown on your live cursor
 Placement: omit x/y to place right of the last added shape, or use rightOf / below / leftOf / above: id (+ gap).
 Types: rect, ellipse, diamond, note, text, arrow, line, freedraw (points).`;
 
@@ -2295,6 +2703,15 @@ const api = {
     json: () => serialize(state.elements),
   },
   shareUrl: () => shareUrl(),
+  setName: name => setMyName(name),
+  check(id, n, done = true) {
+    const e = requireEl(id);
+    if (e.type !== 'todo') throw new Error(`${id} is not a to-do list`);
+    toggleTodo(e, n - 1, done);
+    commit(); syncProps(); requestRender();
+    return summary(e);
+  },
+  peers: () => [...peers.values()].map(({ name, file }) => ({ name, file })),
   get storage() { return backend.space ? 'shared' : backend.kind; },
 };
 window.board = window.inkboard = api;
@@ -2310,6 +2727,7 @@ VIEW       list    get ID    select ID … | all | none    zoom fit | in | out |
 HISTORY    undo    redo
 FILES      files    open PATH    new "Name" [in Folder]    folder "Path"
            rename PATH "New name"    move-file PATH Folder    delete-file PATH
+TODO       todo [x y [w]] "Title" "task" "task" …    check ID 1 2    uncheck ID 1    add-item ID "task"
 SHARE      share     → link to this board; everyone with it sees changes live
 EXPORT     export png | svg | json
 KEYS       id=my-id  fill=blue  stroke=red  fillStyle=solid|hachure|cross-hatch  strokeWidth=1|2|4
@@ -2369,6 +2787,15 @@ async function runCommand(stmt) {
   const words = pos.filter(t => !t.q && !isNum(t.s) && t.s !== '->' && t.s !== '→').map(t => t.s);
   const type = normType(cmd);
 
+  if (type === 'todo') {
+    const spec = { type, ...opts };
+    if (nums.length >= 2) { spec.x = nums[0]; spec.y = nums[1]; }
+    if (nums.length >= 3) spec.w = nums[2];
+    const strs = [...quoted, ...words];
+    if (strs.length) { spec.title = strs[0]; spec.items = strs.slice(1); }
+    const [e] = addSpecs([spec]);
+    return `+ ${describe(e)}`;
+  }
   if (BOX.has(type) || type === 'text') {
     const spec = { type, ...opts };
     if (nums.length >= 2) { spec.x = nums[0]; spec.y = nums[1]; }
@@ -2401,6 +2828,22 @@ async function runCommand(stmt) {
 
   switch (cmd) {
     case 'help': case '?': return COMMAND_HELP;
+    case 'check': case 'uncheck': case 'toggle': {
+      const e = requireEl(words[0]);
+      if (e.type !== 'todo' || !nums.length) throw new Error(`usage: ${cmd} TODO-ID 1 [2 …]  (item numbers start at 1)`);
+      for (const n of nums) toggleTodo(e, n - 1, cmd === 'toggle' ? undefined : cmd === 'check');
+      commit(); syncProps(); requestRender();
+      return `~ ${describe(e)}`;
+    }
+    case 'add-item': case 'additem': {
+      const e = requireEl(words[0]);
+      if (e.type !== 'todo' || !quoted.length) throw new Error('usage: add-item TODO-ID "task" ["task" …]');
+      e.items.push(...quoted.map(t => ({ text: t, done: false })));
+      fitTodo(e); e.version++;
+      commit(); syncProps(); requestRender();
+      return `~ ${describe(e)}`;
+    }
+    case 'name': case 'iam': return `you are now “${setMyName([...quoted, ...words].join(' '))}”`;
     case 'share': case 'link': return backend === LocalBackend
       ? 'This board only lives in this browser, so there is no share link. Use the hosted site or node server.js.'
       : `Share link (anyone with it sees this space live): ${shareUrl()}`;
@@ -2541,6 +2984,16 @@ function scheduleLogHide() {
   }, 6000);
 }
 cmdInput.addEventListener('focus', () => { if (cmdLog.children.length) { cmdLog.classList.remove('hidden'); scheduleLogHide(); } });
+function openCommandBar() {
+  $('#cmdbar').classList.remove('collapsed');
+  cmdInput.focus(); // synchronous, so fast typists and agents never lose keystrokes
+}
+function closeCommandBar() {
+  $('#cmdbar').classList.add('collapsed');
+  cmdLog.classList.add('hidden');
+  cmdInput.blur();
+}
+cmdInput.addEventListener('blur', () => { setTimeout(() => { if (!cmdInput.value.trim() && document.activeElement !== cmdInput && !$('#cmdbar').matches(':hover')) closeCommandBar(); }, 150); });
 async function submitCommand() {
   const script = cmdInput.value.trim();
   if (!script) return;
@@ -2563,7 +3016,7 @@ cmdInput.addEventListener('input', autoGrow);
 cmdInput.addEventListener('keydown', ev => {
   ev.stopPropagation();
   if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); submitCommand(); return; }
-  if (ev.key === 'Escape') { cmdLog.classList.add('hidden'); cmdInput.blur(); return; }
+  if (ev.key === 'Escape') { closeCommandBar(); return; }
   const single = !cmdInput.value.includes('\n');
   if (ev.key === 'ArrowUp' && single && cmdHistory.length) {
     ev.preventDefault();
@@ -2616,7 +3069,10 @@ const COMMANDS = {
   'close-help': () => $('#help').classList.add('hidden'),
   'run': submitCommand,
   'share': copyShareLink,
-  'clear-log': () => { cmdLog.innerHTML = ''; cmdLog.classList.add('hidden'); },
+  'open-cmd': openCommandBar,
+  'close-cmd': closeCommandBar,
+  'rename-me': openNamePopover,
+  'clear-log': () => { cmdLog.innerHTML = ''; closeCommandBar(); },
   'clear': () => {
     if (!state.elements.length || !confirm('Clear everything on this canvas? You can undo this.')) return;
     api.clear();
@@ -2659,7 +3115,8 @@ window.addEventListener('keydown', ev => {
     const map = {
       z: () => (ev.shiftKey ? redo() : undo()), y: redo, d: () => duplicateSelection(), a: selectAll,
       s: () => { saveCurrent(); toast(backend.kind === 'disk' ? 'Saved to disk' : 'Saved in this browser'); }, o: COMMANDS.open,
-      k: () => cmdInput.focus(),
+      k: openCommandBar,
+      '\\': COMMANDS['toggle-sidebar'],
       '=': () => zoomStep(1), '+': () => zoomStep(1), '-': () => zoomStep(-1), '0': () => zoomAt(1),
       ']': () => reorder(ev.shiftKey ? 'to-front' : 'forward'), '}': () => reorder('to-front'),
       '[': () => reorder(ev.shiftKey ? 'to-back' : 'backward'), '{': () => reorder('to-back'),
@@ -2668,7 +3125,7 @@ window.addEventListener('keydown', ev => {
     return;
   }
   if (!$('#help').classList.contains('hidden') && ev.key === 'Escape') { COMMANDS['close-help'](); return; }
-  if (ev.key === '/') { ev.preventDefault(); cmdInput.focus(); return; }
+  if (ev.key === '/') { ev.preventDefault(); openCommandBar(); return; }
   if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); deleteSelected(); return; }
   if (ev.key === 'Escape') { state.selected.clear(); closeMenu(); setTool('select'); return; }
   if (ev.key === 'Enter' && state.selected.size === 1) {
@@ -2700,16 +3157,17 @@ function welcomeScene() {
   const taken = new Set();
   const specs = [
     { type: 'text', id: 'title', x: 0, y: 0, text: 'Welcome to Inkboard ✎', size: 48 },
-    { type: 'text', id: 'subtitle', x: 2, y: 72, text: 'A hand-drawn whiteboard where AI agents draw and humans review.', size: 22, stroke: '#495057' },
-    { type: 'rect', id: 'agent', x: 0, y: 150, w: 200, h: 100, label: 'AI agent draws', fill: 'blue', stroke: 'blue' },
-    { type: 'diamond', id: 'review', x: 330, y: 135, w: 220, h: 130, label: 'Human reviews', fill: 'yellow', stroke: 'orange' },
-    { type: 'ellipse', id: 'ship', x: 690, y: 150, w: 200, h: 100, label: 'Ship it', fill: 'green', stroke: 'green' },
-    { type: 'arrow', id: 'a1', from: 'agent', to: 'review', label: 'saves' },
-    { type: 'arrow', id: 'a2', from: 'review', to: 'ship', label: 'approves' },
-    { type: 'note', id: 'for-agents', x: 0, y: 320, w: 430, h: 200, size: 18,
-      text: 'For agents: type in the command bar at the bottom —\nrect "Idea" fill=blue\nconnect agent review\nhelp\nor call window.board from JavaScript. See AGENTS.md.' },
-    { type: 'note', id: 'for-humans', x: 460, y: 320, w: 430, h: 200, size: 18, fill: '#d0ebff',
-      text: 'For humans: drag things around, double-click any shape to edit its label, drop sticky notes (N) with feedback. The outline (top right) shows what the agent added. Everything saves automatically.' },
+    { type: 'text', id: 'subtitle', x: 2, y: 72, text: 'A live whiteboard for people and AI agents. Share the link and draw together.', size: 22, stroke: '#868e96' },
+    { type: 'rect', id: 'agent', x: 0, y: 160, w: 200, h: 96, label: 'Agent drafts' },
+    { type: 'diamond', id: 'review', x: 330, y: 143, w: 220, h: 130, label: 'Team reviews' },
+    { type: 'ellipse', id: 'ship', x: 690, y: 158, w: 200, h: 100, label: 'Ship it' },
+    { type: 'arrow', id: 'a1', from: 'agent', to: 'review', label: 'share' },
+    { type: 'arrow', id: 'a2', from: 'review', to: 'ship', label: 'approve' },
+    { type: 'todo', id: 'start-here', x: 0, y: 330, w: 420, title: 'Start here',
+      items: [{ text: 'Press Share and send the link', done: false }, { text: 'Draw with keys 1–9 (C for to-do lists)', done: false },
+        { text: 'Double-click any shape to label it', done: false }, { text: 'Click a box to tick it', done: true }] },
+    { type: 'note', id: 'for-agents', x: 470, y: 330, w: 420, h: 190, size: 18,
+      text: 'Agents: open the Command button (or press /) and type\nrect "Idea"\nconnect agent review\nhelp\nor use window.board. See AGENTS.md.' },
   ];
   return specs.map(s => fromSpec({ fillStyle: 'solid', ...s }, taken, true)).filter(Boolean);
 }

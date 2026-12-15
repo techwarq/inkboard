@@ -2,8 +2,9 @@
 
 A hand-drawn whiteboard with folders and files, built so AI agents can draw and humans can review.
 
-**Hosted:** https://inkboard.sonalinayak0804.workers.dev. Press **Share** to get a link; everyone with
-it (people and agents) sees the same boards, updated live.
+**Hosted:** https://inkboard.sonalinayak0804.workers.dev. Press **Share** to get a link. Everyone with
+it, people and agents alike, works on the same boards in real time, with live cursors, names
+and avatars.
 
 ```bash
 npm run deploy            # deploy to Cloudflare (Worker + Durable Objects + WebSockets)
@@ -18,7 +19,8 @@ There are no accounts. A share link is the only key to its space, so anyone who 
 can edit. Only expose `server.js` with `HOST=0.0.0.0` on a network you trust.
 
 **Humans:** pick a tool (keys 1–0), drag to draw, double-click a shape to label it, press **N**
-for a sticky note, and drag an arrow from one shape to another to connect them. The sidebar
+for a sticky note or **C** for a to-do list, and drag an arrow from one shape to another to
+connect them. Hide the sidebar with ⌘\ and switch dark or light mode with the moon/sun button. The sidebar
 holds folders and drawings (drag to move, double-click to rename). **Outline** (top right) lists
 every element and marks the ones an agent added. Press **?** for all shortcuts.
 
