@@ -104,6 +104,7 @@ a 409 means someone saved in between, so re-read and re-apply your change.
 | To-do | `{ "type": "todo", "title": "Launch", "items": ["Write docs", {"text": "Ship", "done": true}] }` |
 | Colors | Shapes are transparent unless you pass `fill=`. Named colors: `black gray red green blue orange purple pink yellow teal white`, or `#hex`. Named `fill` colors give the light pastel version. |
 | Fill | `fillStyle=solid` (default) · `hachure` (sketchy diagonal lines) · `cross-hatch` |
+| Font | `font=hand` (default, rounded handwriting) · `sketch` · `clean` · `code`; size with `size=20` |
 | Stroke | `strokeWidth=1/2/4` · `strokeStyle=solid/dashed/dotted` · `roughness=0` (clean) `1` `2` (wild) |
 | Coordinates | Canvas units; x grows right, y grows down. The status bar (bottom right) shows the pointer position. |
 

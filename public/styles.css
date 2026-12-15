@@ -305,7 +305,8 @@ body.dark .theme-btn .sun { display: block; }
 .seg button:hover { color: var(--text); }
 .seg button.active { background: var(--panel-solid); color: var(--accent-text); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
 .seg svg { width: 18px; height: 18px; }
-.text-seg button { font-family: Kalam, cursive; font-size: 14px; }
+.text-seg button { font-family: 'Shantell Sans', cursive; font-size: 14px; }
+.font-seg button { font-size: 15px; font-weight: 500; }
 #opacity { width: 100%; accent-color: var(--accent); }
 
 .zoom { bottom: 12px; left: 12px; display: flex; align-items: center; padding: 4px; }

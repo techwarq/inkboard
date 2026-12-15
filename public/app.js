@@ -29,7 +29,15 @@ const titleInput = $('#titleInput');
 const cmdInput = $('#cmdInput');
 const cmdLog = $('#cmdLog');
 
-const FONT = 'Kalam, "Comic Sans MS", "Segoe Print", cursive';
+// Per-element font. "hand" (rounded, upright handwriting) is the default.
+const FONTS = {
+  hand: '"Shantell Sans", "Comic Sans MS", cursive',
+  sketch: 'Kalam, "Comic Sans MS", "Segoe Print", cursive',
+  clean: 'Inter, ui-sans-serif, system-ui, sans-serif',
+  code: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
+};
+const FONT_ALIAS = { handwriting: 'hand', handwritten: 'hand', shantell: 'hand', kalam: 'sketch', sketchy: 'sketch', sans: 'clean', normal: 'clean', inter: 'clean', mono: 'code', monospace: 'code' };
+const fam = e => FONTS[e?.fontFamily] || FONTS.hand;
 const LINE_H = 1.25;
 const ACCENT = '#4f6bed';
 const BOX = new Set(['rectangle', 'ellipse', 'diamond', 'note', 'todo']);
@@ -62,7 +70,7 @@ const HINTS = {
 };
 
 // ───────────────────────── state ─────────────────────────
-const DEFAULT_STYLE = { strokeColor: '#1e1e1e', bgColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100, fontSize: 28 };
+const DEFAULT_STYLE = { strokeColor: '#1e1e1e', bgColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100, fontSize: 28, fontFamily: 'hand' };
 const prefs = loadPrefs();
 const state = {
   elements: [],
@@ -217,6 +225,7 @@ function createElement(type, x = 0, y = 0, taken, forcedId) {
     id, type, x, y, seed: newSeed(), version: 1,
     strokeColor: s.strokeColor, bgColor: s.bgColor, fillStyle: s.fillStyle,
     strokeWidth: s.strokeWidth, strokeStyle: s.strokeStyle, roughness: s.roughness, opacity: s.opacity,
+    fontFamily: s.fontFamily || 'hand',
   };
   if (BOX.has(type)) { e.w = 0; e.h = 0; e.label = ''; e.fontSize = 20; }
   if (type === 'note') Object.assign(e, { bgColor: '#ffec99', fillStyle: 'solid', strokeColor: '#1e1e1e', strokeWidth: 1, strokeStyle: 'solid', fontSize: 18 });
@@ -234,7 +243,7 @@ function normalize(e) {
 }
 function measureText(e) {
   ctx.save();
-  ctx.font = `${e.fontSize}px ${FONT}`;
+  ctx.font = `${e.fontSize}px ${fam(e)}`;
   const lines = e.text.split('\n');
   e.w = Math.max(1, ...lines.map(l => ctx.measureText(l).width));
   e.h = lines.length * e.fontSize * LINE_H;
@@ -270,6 +279,10 @@ function applyProps(e, r, isNew = false) {
   }
   if ((v = num(pick('opacity'))) !== undefined) e.opacity = clamp(v, 5, 100);
   if ((v = num(pick('fontSize', 'size'))) !== undefined && e.type !== 'freedraw') e.fontSize = clamp(v, 6, 200);
+  if ((v = pick('fontFamily', 'font')) !== undefined) {
+    const f = String(v).toLowerCase();
+    if (FONTS[FONT_ALIAS[f] || f]) e.fontFamily = FONT_ALIAS[f] || f;
+  }
   if (Number.isFinite(+r.seed) && +r.seed > 0) e.seed = +r.seed;
   if (typeof r.by === 'string') e.by = r.by;
 
@@ -406,11 +419,11 @@ const todoText = e => [e.title, ...e.items.map(i => `${i.done ? '[x]' : '[ ]'} $
 function todoLayout(e) {
   const fs = e.fontSize || 18, lh = fs * LINE_H, w = Math.max(Math.abs(e.w), 160);
   const tfs = Math.round(fs * 1.3), tlh = tfs * LINE_H;
-  const titleLines = wrapLines(e.title || 'To-do', `${tfs}px ${FONT}`, w - 32);
+  const titleLines = wrapLines(e.title || 'To-do', `${tfs}px ${fam(e)}`, w - 32);
   let y = 14 + titleLines.length * tlh + 12;
   const divider = y - 6;
   const rows = e.items.map(it => {
-    const lines = wrapLines(it.text || ' ', `${fs}px ${FONT}`, w - 60);
+    const lines = wrapLines(it.text || ' ', `${fs}px ${fam(e)}`, w - 60);
     const r = { y, lines, done: it.done };
     y += lines.length * lh + 6;
     return r;
@@ -476,7 +489,7 @@ function polyMid(pts) {
 // Label position relative to the element origin.
 function labelLayout(e, text = e.label) {
   if (!text) return null;
-  const fs = e.fontSize || 20, font = `${fs}px ${FONT}`, lh = fs * LINE_H;
+  const fs = e.fontSize || 20, font = `${fs}px ${fam(e)}`, lh = fs * LINE_H;
   if (BOX.has(e.type)) {
     const w = Math.abs(e.w), h = Math.abs(e.h), ox = Math.min(0, e.w), oy = Math.min(0, e.h);
     if (e.type === 'note') {
@@ -634,9 +647,9 @@ function drawTodoText(c, e) {
   c.textBaseline = 'top';
   c.textAlign = 'left';
   c.fillStyle = e.strokeColor;
-  c.font = `${L.tfs}px ${FONT}`;
+  c.font = `${L.tfs}px ${fam(e)}`;
   L.titleLines.forEach((l, i) => c.fillText(l, 16, 14 + i * L.tlh + L.tfs * 0.1));
-  c.font = `${L.fs}px ${FONT}`;
+  c.font = `${L.fs}px ${fam(e)}`;
   if (!L.rows.length) {
     c.save(); c.globalAlpha *= 0.45;
     c.fillText('Double-click to add tasks', 16, L.divider + 10);
@@ -659,7 +672,7 @@ function drawElement(c, r, e) {
   c.globalAlpha = e.opacity / 100;
   c.translate(e.x, e.y);
   if (e.type === 'text') {
-    c.font = `${e.fontSize}px ${FONT}`;
+    c.font = `${e.fontSize}px ${fam(e)}`;
     c.fillStyle = e.strokeColor;
     c.textBaseline = 'top';
     e.text.split('\n').forEach((l, i) => c.fillText(l, 0, i * e.fontSize * LINE_H + e.fontSize * 0.1));
@@ -1281,7 +1294,7 @@ function positionEditor() {
     top: (top - state.cam.y) * z + 'px',
     width: width * z + 'px',
     height: height * z + 'px',
-    font: `${fs * z}px/${LINE_H} ${FONT}`,
+    font: `${fs * z}px/${LINE_H} ${fam(e)}`,
     color: e.strokeColor,
     opacity: e.opacity / 100,
     textAlign: align,
@@ -1447,6 +1460,7 @@ function syncProps() {
     strokeStyle: has(t => t !== 'text' && t !== 'freedraw'),
     roughness: has(t => t !== 'text' && t !== 'freedraw'),
     font: has(t => t !== 'freedraw'),
+    family: has(t => t !== 'freedraw'),
     opacity: true,
     layers: sel.length > 0,
     actions: sel.length > 0,
@@ -1472,7 +1486,7 @@ function syncProps() {
 function setProp(key, val, doCommit = true) {
   state.style[key] = val;
   for (const e of selectedEls()) {
-    if (key === 'fontSize' && e.type === 'freedraw') continue;
+    if ((key === 'fontSize' || key === 'fontFamily') && e.type === 'freedraw') continue;
     if (key === 'bgColor' && e.type === 'text') continue;
     e[key] = val;
     if (e.type === 'text') measureText(e);
@@ -2386,15 +2400,15 @@ function svgString(els) {
   svg.setAttribute('height', H);
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   const style = document.createElementNS(NS, 'style');
-  style.textContent = "@import url('https://fonts.googleapis.com/css2?family=Kalam&display=swap');";
+  style.textContent = "@import url('https://fonts.googleapis.com/css2?family=Shantell+Sans:wght@400;600&family=Kalam&family=Inter:wght@400;600&display=swap');";
   svg.appendChild(style);
   const bg = document.createElementNS(NS, 'rect');
   bg.setAttribute('width', '100%'); bg.setAttribute('height', '100%'); bg.setAttribute('fill', '#ffffff');
   svg.appendChild(bg);
   const rs = rough.svg(svg);
-  const textNode = (lines, x, y, fs, lh, color, anchor) => {
+  const textNode = (lines, x, y, fs, lh, color, anchor, family) => {
     const t = document.createElementNS(NS, 'text');
-    t.setAttribute('font-family', FONT);
+    t.setAttribute('font-family', family);
     t.setAttribute('font-size', fs);
     t.setAttribute('fill', color);
     t.setAttribute('text-anchor', anchor);
@@ -2413,13 +2427,13 @@ function svgString(els) {
     g.setAttribute('transform', `translate(${e.x - b.x + pad} ${e.y - b.y + pad})`);
     if (e.opacity < 100) g.setAttribute('opacity', e.opacity / 100);
     if (e.type === 'text') {
-      g.appendChild(textNode(e.text.split('\n'), 0, 0, e.fontSize, e.fontSize * LINE_H, e.strokeColor, 'start'));
+      g.appendChild(textNode(e.text.split('\n'), 0, 0, e.fontSize, e.fontSize * LINE_H, e.strokeColor, 'start', fam(e)));
     } else if (e.type === 'todo') {
       const L = getCache(e).todo;
       for (const d of L ? getCache(e).d : []) g.appendChild(rs.draw(d));
-      g.appendChild(textNode(L.titleLines, 16, 14, L.tfs, L.tlh, e.strokeColor, 'start'));
+      g.appendChild(textNode(L.titleLines, 16, 14, L.tfs, L.tlh, e.strokeColor, 'start', fam(e)));
       for (const r of L.rows) {
-        const t = textNode(r.lines, 44, r.y, L.fs, L.lh, e.strokeColor, 'start');
+        const t = textNode(r.lines, 44, r.y, L.fs, L.lh, e.strokeColor, 'start', fam(e));
         if (r.done) { t.setAttribute('opacity', 0.5); t.setAttribute('text-decoration', 'line-through'); }
         g.appendChild(t);
       }
@@ -2444,7 +2458,7 @@ function svgString(els) {
           r.setAttribute('fill', '#ffffff');
           g.appendChild(r);
         }
-        g.appendChild(textNode(L.lines, L.x, L.y, L.fs, L.lh, e.strokeColor, L.align === 'center' ? 'middle' : 'start'));
+        g.appendChild(textNode(L.lines, L.x, L.y, L.fs, L.lh, e.strokeColor, L.align === 'center' ? 'middle' : 'start', fam(e)));
       }
     }
     svg.appendChild(g);
@@ -2731,7 +2745,7 @@ TODO       todo [x y [w]] "Title" "task" "task" …    check ID 1 2    uncheck I
 SHARE      share     → link to this board; everyone with it sees changes live
 EXPORT     export png | svg | json
 KEYS       id=my-id  fill=blue  stroke=red  fillStyle=solid|hachure|cross-hatch  strokeWidth=1|2|4
-           strokeStyle=solid|dashed|dotted  roughness=0|1|2  opacity=0-100  size=20  label="…"
+           strokeStyle=solid|dashed|dotted  roughness=0|1|2  opacity=0-100  size=20  font=hand|sketch|clean|code  label="…"
 COLORS     black gray red green blue orange purple pink yellow teal white, or #hex
 One command per line (or separate with ;). Quote text with "…"; use \\n for a line break.`;
 
@@ -3210,7 +3224,7 @@ async function importBrowserDrawings() {
   connectLive();
   setInterval(() => { if (!wsLive || Date.now() - lastPoll > 15000) poll(); }, 1500);
   // Re-measure text once the handwriting font has loaded.
-  document.fonts?.load('20px Kalam').then(() => {
+  Promise.all(['"Shantell Sans"', 'Kalam', 'Inter'].map(f => document.fonts?.load(`20px ${f}`))).then(() => {
     state.elements.forEach(e => { if (e.type === 'text') measureText(e); e.version++; });
     cache.clear();
     requestRender();
