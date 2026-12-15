@@ -1,0 +1,5 @@
+boards/
+node_modules/
+.wrangler/
+.DS_Store
+public/AGENTS.md

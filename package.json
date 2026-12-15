@@ -1,0 +1,11 @@
+{
+  "name": "inkboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Hand-drawn whiteboard for AI agents and humans",
+  "scripts": {
+    "start": "node server.js",
+    "predeploy": "cp AGENTS.md public/AGENTS.md",
+    "deploy": "npx wrangler pages deploy public --project-name inkboard --branch main"
+  }
+}

@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>Inkboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Kalam:wght@400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- ───────────── File system sidebar ───────────── -->
+  <aside id="sidebar">
+    <div class="sb-head">
+      <div class="brand"><span class="logo">✎</span> Inkboard</div>
+      <div class="sb-actions">
+        <button class="icon-btn" data-cmd="new-file" title="New drawing"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 12v6M9 15h6"/></svg></button>
+        <button class="icon-btn" data-cmd="new-folder" title="New folder"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13h6"/></svg></button>
+        <button class="icon-btn" data-cmd="open" title="Import a drawing or backup (.json)"><svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button>
+      </div>
+    </div>
+    <div class="sb-search">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      <input id="search" type="search" placeholder="Search drawings…" autocomplete="off" />
+    </div>
+    <div id="tree" class="tree"></div>
+    <div class="sb-foot">
+      <span id="storage"></span>
+      <button class="link-btn" data-cmd="backup" title="Download every folder and drawing as one file">Backup all</button>
+    </div>
+  </aside>
+
+  <!-- ───────────── Canvas stage ───────────── -->
+  <main id="stage">
+    <canvas id="canvas" aria-label="Whiteboard canvas. Use the command bar at the bottom to add shapes by typing."></canvas>
+    <textarea id="textEditor" spellcheck="false" wrap="off"></textarea>
+
+    <div class="panel titlebar">
+      <button class="icon-btn" data-cmd="toggle-sidebar" title="Toggle files"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+      <span id="crumbs" class="crumbs"></span>
+      <input id="titleInput" class="title-input" spellcheck="false" />
+      <span id="saveStatus" class="save-status"></span>
+    </div>
+
+    <div class="panel toolbar" id="toolbar">
+      <button class="tool" data-cmd="lock" id="lockBtn" title="Keep tool active after drawing — Q"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg></button>
+      <span class="sep"></span>
+      <button class="tool" data-tool="hand" title="Hand (pan) — H"><svg viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.3l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"/></svg></button>
+      <button class="tool" data-tool="select" title="Select — V or 1"><svg viewBox="0 0 24 24"><path d="M5 3l6.5 17 2.4-7.1L21 10.5z"/></svg><kbd>1</kbd></button>
+      <button class="tool" data-tool="rectangle" title="Rectangle — R or 2"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/></svg><kbd>2</kbd></button>
+      <button class="tool" data-tool="diamond" title="Diamond — D or 3"><svg viewBox="0 0 24 24"><path d="M12 3l9 9-9 9-9-9z"/></svg><kbd>3</kbd></button>
+      <button class="tool" data-tool="ellipse" title="Ellipse — O or 4"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="7.5"/></svg><kbd>4</kbd></button>
+      <button class="tool" data-tool="arrow" title="Arrow — A or 5"><svg viewBox="0 0 24 24"><path d="M5 19L19 5M10 5h9v9"/></svg><kbd>5</kbd></button>
+      <button class="tool" data-tool="line" title="Line — L or 6"><svg viewBox="0 0 24 24"><path d="M5 19L19 5"/></svg><kbd>6</kbd></button>
+      <button class="tool" data-tool="freedraw" title="Draw — P or 7"><svg viewBox="0 0 24 24"><path d="M17 3l4 4L8 20H4v-4z"/></svg><kbd>7</kbd></button>
+      <button class="tool" data-tool="text" title="Text — T or 8"><svg viewBox="0 0 24 24"><path d="M5 7V4h14v3M12 4v16M9 20h6"/></svg><kbd>8</kbd></button>
+      <button class="tool" data-tool="note" title="Sticky note — N or 0"><svg viewBox="0 0 24 24"><path d="M4 5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v10l-5 5H5a1 1 0 0 1-1-1z"/><path d="M15 20v-5h5M8 9h8M8 13h5"/></svg><kbd>0</kbd></button>
+      <button class="tool" data-tool="eraser" title="Eraser — E or 9"><svg viewBox="0 0 24 24"><path d="M7 21h12M4.6 14.4l8.5-8.5a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L11 20H8l-3.4-3.4a2 2 0 0 1 0-2.2z"/></svg><kbd>9</kbd></button>
+    </div>
+
+    <div class="panel topright">
+      <button class="icon-btn" data-cmd="undo" id="undoBtn" title="Undo — Ctrl/⌘ Z"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+      <button class="icon-btn" data-cmd="redo" id="redoBtn" title="Redo — Ctrl/⌘ Shift Z"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
+      <button class="icon-btn" data-cmd="outline" id="outlineBtn" title="Outline — list of everything on the canvas"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></button>
+      <span class="sep"></span>
+      <div class="menu-wrap">
+        <button class="icon-btn" data-cmd="menu" title="Menu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+        <div class="menu hidden" id="menu">
+          <button data-cmd="open"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Open from disk…<kbd>⌘O</kbd></button>
+          <button data-cmd="save-json"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg>Save to disk (.json)</button>
+          <button data-cmd="export-png"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>Export PNG</button>
+          <button data-cmd="export-svg"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>Export SVG</button>
+          <hr />
+          <button data-cmd="grid"><svg viewBox="0 0 24 24"><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>Toggle grid<kbd>G</kbd></button>
+          <button data-cmd="theme"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>Dark / light theme</button>
+          <button data-cmd="help"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/></svg>Help: shortcuts &amp; commands<kbd>?</kbd></button>
+          <hr />
+          <button data-cmd="clear" class="danger"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Clear canvas</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Properties panel -->
+    <div class="panel props hidden" id="props">
+      <section data-sec="stroke">
+        <h4>Stroke</h4>
+        <div class="swatches" data-prop="strokeColor">
+          <button data-val="#1e1e1e" style="--c:#1e1e1e"></button>
+          <button data-val="#e03131" style="--c:#e03131"></button>
+          <button data-val="#2f9e44" style="--c:#2f9e44"></button>
+          <button data-val="#1971c2" style="--c:#1971c2"></button>
+          <button data-val="#f08c00" style="--c:#f08c00"></button>
+          <button data-val="#9c36b5" style="--c:#9c36b5"></button>
+          <label class="custom" title="Custom color"><input type="color" data-color="strokeColor" value="#1e1e1e" /></label>
+        </div>
+      </section>
+      <section data-sec="bg">
+        <h4>Background</h4>
+        <div class="swatches" data-prop="bgColor">
+          <button data-val="transparent" class="transparent" title="Transparent"></button>
+          <button data-val="#ffc9c9" style="--c:#ffc9c9"></button>
+          <button data-val="#b2f2bb" style="--c:#b2f2bb"></button>
+          <button data-val="#a5d8ff" style="--c:#a5d8ff"></button>
+          <button data-val="#ffec99" style="--c:#ffec99"></button>
+          <button data-val="#eebefa" style="--c:#eebefa"></button>
+          <label class="custom" title="Custom color"><input type="color" data-color="bgColor" value="#a5d8ff" /></label>
+        </div>
+      </section>
+      <section data-sec="fill">
+        <h4>Fill</h4>
+        <div class="seg" data-prop="fillStyle">
+          <button data-val="hachure" title="Hatched"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12l8-8M4 20L20 4M12 20l8-8"/></svg></button>
+          <button data-val="cross-hatch" title="Cross-hatched"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12l8-8M4 20L20 4M12 20l8-8M12 4l8 8M4 4l16 16M4 12l8 8"/></svg></button>
+          <button data-val="solid" title="Solid"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" fill="currentColor"/></svg></button>
+        </div>
+      </section>
+      <section data-sec="width">
+        <h4>Stroke width</h4>
+        <div class="seg" data-prop="strokeWidth">
+          <button data-val="1" title="Thin"><svg viewBox="0 0 24 24"><path d="M4 12h16" stroke-width="1.2"/></svg></button>
+          <button data-val="2" title="Bold"><svg viewBox="0 0 24 24"><path d="M4 12h16" stroke-width="2.5"/></svg></button>
+          <button data-val="4" title="Extra bold"><svg viewBox="0 0 24 24"><path d="M4 12h16" stroke-width="4.5"/></svg></button>
+        </div>
+      </section>
+      <section data-sec="strokeStyle">
+        <h4>Stroke style</h4>
+        <div class="seg" data-prop="strokeStyle">
+          <button data-val="solid" title="Solid"><svg viewBox="0 0 24 24"><path d="M4 12h16"/></svg></button>
+          <button data-val="dashed" title="Dashed"><svg viewBox="0 0 24 24"><path d="M4 12h16" stroke-dasharray="4 3"/></svg></button>
+          <button data-val="dotted" title="Dotted"><svg viewBox="0 0 24 24"><path d="M4 12h16" stroke-dasharray="0.5 3.5" stroke-linecap="round" stroke-width="2.4"/></svg></button>
+        </div>
+      </section>
+      <section data-sec="roughness">
+        <h4>Sloppiness</h4>
+        <div class="seg" data-prop="roughness">
+          <button data-val="0" title="Clean"><svg viewBox="0 0 24 24"><path d="M4 16c4-8 12-8 16 0"/></svg></button>
+          <button data-val="1" title="Sketchy"><svg viewBox="0 0 24 24"><path d="M4 16c4-8 12-8 16 0M5 15c4-7 11-8 15 1"/></svg></button>
+          <button data-val="2" title="Wild"><svg viewBox="0 0 24 24"><path d="M4 16c3-9 13-6 16 0M3 14c5-8 11-9 17 3M6 17c3-6 9-10 13-1"/></svg></button>
+        </div>
+      </section>
+      <section data-sec="font">
+        <h4>Font size</h4>
+        <div class="seg text-seg" data-prop="fontSize">
+          <button data-val="20">S</button>
+          <button data-val="28">M</button>
+          <button data-val="40">L</button>
+          <button data-val="60">XL</button>
+        </div>
+      </section>
+      <section data-sec="opacity">
+        <h4>Opacity <span id="opacityVal"></span></h4>
+        <input type="range" id="opacity" min="10" max="100" step="5" />
+      </section>
+      <section data-sec="layers">
+        <h4>Layers</h4>
+        <div class="seg">
+          <button data-cmd="to-back" title="Send to back — Ctrl/⌘ Shift ["><svg viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></svg></button>
+          <button data-cmd="backward" title="Send backward — Ctrl/⌘ ["><svg viewBox="0 0 24 24"><path d="M12 5v14M7 14l5 5 5-5"/></svg></button>
+          <button data-cmd="forward" title="Bring forward — Ctrl/⌘ ]"><svg viewBox="0 0 24 24"><path d="M12 19V5M7 10l5-5 5 5"/></svg></button>
+          <button data-cmd="to-front" title="Bring to front — Ctrl/⌘ Shift ]"><svg viewBox="0 0 24 24"><path d="M12 20V8M7 13l5-5 5 5M5 4h14"/></svg></button>
+        </div>
+      </section>
+      <section data-sec="actions">
+        <h4>Actions</h4>
+        <div class="seg">
+          <button data-cmd="duplicate" title="Duplicate — Ctrl/⌘ D"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button>
+          <button data-cmd="delete" title="Delete — Del"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
+        </div>
+      </section>
+    </div>
+
+    <div class="panel zoom">
+      <button class="icon-btn" data-cmd="zoom-out" title="Zoom out — Ctrl/⌘ −"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+      <button class="zoom-label" data-cmd="zoom-reset" id="zoomLabel" title="Reset zoom — Ctrl/⌘ 0">100%</button>
+      <button class="icon-btn" data-cmd="zoom-in" title="Zoom in — Ctrl/⌘ +"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+      <span class="sep"></span>
+      <button class="icon-btn" data-cmd="fit" title="Zoom to fit — Shift 1"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    </div>
+
+    <aside class="panel outline hidden" id="outline" aria-label="Outline of canvas elements">
+      <div class="outline-head"><span>Outline</span><span class="count-pill" id="outlineCount">0</span><button class="icon-btn small" data-cmd="outline" title="Close outline"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <div class="outline-list" id="outlineList"></div>
+    </aside>
+
+    <div class="cmdbar" id="cmdbar">
+      <div class="panel cmd-log hidden" id="cmdLog" aria-live="polite" aria-label="Command output"></div>
+      <div class="panel cmd-row">
+        <span class="cmd-prompt">›</span>
+        <textarea id="cmdInput" rows="1" spellcheck="false" autocomplete="off" aria-label="Command line" placeholder='Type a command: rect "Idea" · connect rect-1 rect-2 · help'></textarea>
+        <button class="run-btn" data-cmd="run" title="Run command — Enter">Run</button>
+        <button class="icon-btn small" data-cmd="clear-log" title="Clear command output"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+    </div>
+
+    <div class="panel statusbar" aria-label="Canvas status"><span id="statusPos"></span><span id="statusSel"></span></div>
+
+    <div class="hint" id="hint"></div>
+  </main>
+
+  <!-- Shortcuts dialog -->
+  <div class="overlay hidden" id="help">
+    <div class="dialog">
+      <div class="dialog-head"><h3>Shortcuts, commands &amp; API</h3><button class="icon-btn" data-cmd="close-help"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <div class="cols">
+        <dl>
+          <dt>Tools</dt>
+          <dd><span>Select</span><kbd>V</kbd><kbd>1</kbd></dd>
+          <dd><span>Rectangle</span><kbd>R</kbd><kbd>2</kbd></dd>
+          <dd><span>Diamond</span><kbd>D</kbd><kbd>3</kbd></dd>
+          <dd><span>Ellipse</span><kbd>O</kbd><kbd>4</kbd></dd>
+          <dd><span>Arrow</span><kbd>A</kbd><kbd>5</kbd></dd>
+          <dd><span>Line</span><kbd>L</kbd><kbd>6</kbd></dd>
+          <dd><span>Draw</span><kbd>P</kbd><kbd>7</kbd></dd>
+          <dd><span>Text</span><kbd>T</kbd><kbd>8</kbd></dd>
+          <dd><span>Eraser</span><kbd>E</kbd><kbd>9</kbd></dd>
+          <dd><span>Hand</span><kbd>H</kbd> or hold <kbd>Space</kbd></dd>
+          <dd><span>Keep tool active</span><kbd>Q</kbd></dd>
+        </dl>
+        <dl>
+          <dt>Editing</dt>
+          <dd><span>Undo / Redo</span><kbd>⌘Z</kbd><kbd>⌘⇧Z</kbd></dd>
+          <dd><span>Copy / Cut / Paste</span><kbd>⌘C</kbd><kbd>⌘X</kbd><kbd>⌘V</kbd></dd>
+          <dd><span>Duplicate</span><kbd>⌘D</kbd> or <kbd>Alt</kbd>-drag</dd>
+          <dd><span>Select all</span><kbd>⌘A</kbd></dd>
+          <dd><span>Delete</span><kbd>Del</kbd></dd>
+          <dd><span>Nudge</span><kbd>←↑→↓</kbd> (<kbd>⇧</kbd> ×10)</dd>
+          <dd><span>Layer up / down</span><kbd>⌘]</kbd><kbd>⌘[</kbd></dd>
+          <dd><span>Square / snap angle</span>hold <kbd>⇧</kbd></dd>
+          <dd><span>Edit text</span>double-click</dd>
+          <dt>View</dt>
+          <dd><span>Zoom</span><kbd>⌘</kbd> + scroll, <kbd>⌘+</kbd><kbd>⌘−</kbd></dd>
+          <dd><span>Reset zoom / Fit</span><kbd>⌘0</kbd><kbd>⇧1</kbd></dd>
+          <dd><span>Grid</span><kbd>G</kbd></dd>
+          <dd><span>Save now</span><kbd>⌘S</kbd></dd>
+          <dd><span>Command bar</span><kbd>/</kbd> or <kbd>⌘K</kbd></dd>
+          <dd><span>Sticky note</span><kbd>N</kbd><kbd>0</kbd></dd>
+          <dd><span>Label selected shape</span><kbd>Enter</kbd></dd>
+        </dl>
+      </div>
+      <h4 class="help-h">Command bar (great for AI agents)</h4>
+      <pre class="help-pre" id="cmdHelp"></pre>
+      <h4 class="help-h">JavaScript API</h4>
+      <pre class="help-pre" id="apiHelp"></pre>
+    </div>
+  </div>
+
+  <input type="file" id="fileInput" accept=".json,application/json" hidden />
+  <div class="toast" id="toast"></div>
+
+  <script src="vendor/rough.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
