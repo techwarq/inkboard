@@ -6,6 +6,10 @@
   "scripts": {
     "start": "node server.js",
     "predeploy": "cp AGENTS.md public/AGENTS.md",
-    "deploy": "npx wrangler pages deploy public --project-name inkboard --branch main"
+    "deploy": "wrangler deploy",
+    "preview": "wrangler dev"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
   }
 }

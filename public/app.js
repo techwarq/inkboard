@@ -309,7 +309,7 @@ function relativeSpec(r) {
   const dirs = { rightof: 'right', right: 'right', leftof: 'left', left: 'left', below: 'below', under: 'below', beneath: 'below', above: 'above', over: 'above' };
   for (const [k, v] of Object.entries(r)) {
     const d = dirs[k.toLowerCase().replace(/[-_]/g, '')];
-    if (d && typeof v === 'string') return { dir: d, ref: v, gap: isFinite(+r.gap) ? +r.gap : 70 };
+    if (d && typeof v === 'string') return { dir: d, ref: v, gap: isFinite(+r.gap) ? +r.gap : 90 };
   }
   return null;
 }
@@ -327,7 +327,7 @@ function placeRelative(e, { dir, ref, gap }) {
 }
 function autoPlace(e) {
   if (lastPlaced && state.elements.includes(lastPlaced) && !LINEAR.has(lastPlaced.type) && lastPlaced !== e) {
-    placeRelative(e, { dir: 'right', ref: lastPlaced.id, gap: 70 });
+    placeRelative(e, { dir: 'right', ref: lastPlaced.id, gap: 110 });
     return;
   }
   const c = toWorld({ x: view.w / 2, y: view.h / 2 });
@@ -387,6 +387,7 @@ function wrapLines(text, font, maxW) {
   ctx.restore();
   return out;
 }
+// Midpoint along a polyline: [x, y, dx, dy of that segment, total length].
 function polyMid(pts) {
   const segs = [];
   let total = 0;
@@ -398,11 +399,12 @@ function polyMid(pts) {
   for (let i = 0; i < segs.length; i++) {
     if (half <= segs[i] || i === segs.length - 1) {
       const t = segs[i] ? Math.min(1, half / segs[i]) : 0;
-      return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t];
+      const dx = pts[i + 1][0] - pts[i][0], dy = pts[i + 1][1] - pts[i][1];
+      return [pts[i][0] + dx * t, pts[i][1] + dy * t, dx, dy, total];
     }
     half -= segs[i];
   }
-  return pts[0];
+  return [pts[0][0], pts[0][1], 1, 0, 0];
 }
 // Label position relative to the element origin.
 function labelLayout(e, text = e.label) {
@@ -419,12 +421,17 @@ function labelLayout(e, text = e.label) {
     return { font, fs, lh, align: 'center', lines, x: ox + w / 2, y: oy + h / 2 - (lines.length * lh) / 2, w: maxW };
   }
   const lines = String(text).split('\n');
-  const [mx, my] = polyMid(e.points);
+  const [mx, my, dx, dy, total] = polyMid(e.points);
   ctx.save();
   ctx.font = font;
   const bw = Math.max(...lines.map(l => ctx.measureText(l).width));
   ctx.restore();
-  return { font, fs, lh, align: 'center', lines, x: mx, y: my - (lines.length * lh) / 2, w: bw, bg: true };
+  const th = lines.length * lh;
+  const base = { font, fs, lh, align: 'center', lines, w: bw, bg: true };
+  // Sit on the arrow when it is long enough; otherwise beside it so the arrow stays visible.
+  if (bw + 40 <= total * 0.5) return { ...base, x: mx, y: my - th / 2 };
+  if (Math.abs(dx) >= Math.abs(dy)) return { ...base, x: mx, y: my - th - 8 };
+  return { ...base, x: mx + bw / 2 + 12, y: my - th / 2 };
 }
 // Point on the outline of `el` in the direction of `toward`, pushed out by `gap`.
 function edgePoint(el, toward, gap = 7) {
@@ -1332,15 +1339,24 @@ const joinPath = (dir, name) => (dir ? `${dir}/${name}` : name);
 const ancestors = p => { const parts = p.split('/'); return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/')); };
 const displayName = en => (en.type === 'file' ? baseOf(en.path).replace(/\.json$/i, '') : baseOf(en.path));
 
+// Talks to server.js (files on disk) or the Cloudflare worker (shared spaces, live sync).
 const ServerBackend = {
   kind: 'disk',
   root: 'boards',
-  async call(url, opts) {
-    const r = await fetch(url, { cache: 'no-store', ...opts });
+  space: null,   // shared-space id on the hosted version
+  ws: false,     // server pushes change events over a WebSocket
+  url(endpoint, params = {}) {
+    const q = new URLSearchParams(params);
+    if (this.space) q.set('space', this.space);
+    const qs = q.toString();
+    return endpoint + (qs ? '?' + qs : '');
+  },
+  async call(endpoint, params, opts) {
+    const r = await fetch(this.url(endpoint, params), { cache: 'no-store', ...opts });
     if (!r.ok) {
       let msg = r.statusText;
       try { msg = (await r.json()).error || msg; } catch { /* not json */ }
-      throw new Error(msg);
+      throw Object.assign(new Error(msg), { status: r.status });
     }
     return r;
   },
@@ -1350,20 +1366,22 @@ const ServerBackend = {
     return data.entries;
   },
   async read(path) {
-    const r = await this.call('/api/file?path=' + encodeURIComponent(path));
+    const r = await this.call('/api/file', { path });
     const text = await r.text();
     return { data: JSON.parse(text), mtime: +r.headers.get('x-mtime') };
   },
-  async write(path, text) {
-    const r = await this.call('/api/file?path=' + encodeURIComponent(path), {
+  // `base` is the mtime this edit started from; the server answers 409 if someone saved in between.
+  async write(path, text, base) {
+    const params = base != null ? { path, base: String(base) } : { path };
+    const r = await this.call('/api/file', params, {
       method: 'PUT', headers: { 'content-type': 'application/json' }, body: text, keepalive: text.length < 60000,
     });
     return (await r.json()).mtime;
   },
   async mkdir(path) { await this.post('/api/mkdir', { path }); },
   async move(from, to) { await this.post('/api/move', { from, to }); },
-  async remove(path) { await this.call('/api/entry?path=' + encodeURIComponent(path), { method: 'DELETE' }); },
-  post(url, body) { return this.call(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); },
+  async remove(path) { await this.call('/api/entry', { path }, { method: 'DELETE' }); },
+  post(endpoint, body) { return this.call(endpoint, {}, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); },
 };
 
 const LocalBackend = {
@@ -1419,14 +1437,42 @@ const LocalBackend = {
   },
 };
 
+const newSpaceId = () => {
+  const b = crypto.getRandomValues(new Uint8Array(10));
+  return [...b].map(x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('');
+};
+let createdSpace = false;
+// Server with spaces (hosted) → shared space from ?space=, else your last one, else a new one.
 async function detectBackend() {
   if (location.protocol === 'file:') return LocalBackend;
+  const fromUrl = new URLSearchParams(location.search).get('space');
+  let space = fromUrl || readStr('inkboard.space');
+  const probe = sp => fetch('/api/tree' + (sp ? '?space=' + encodeURIComponent(sp) : ''), { cache: 'no-store' });
   try {
-    const r = await fetch('/api/tree', { cache: 'no-store' });
-    if (r.ok && (r.headers.get('content-type') || '').includes('json')) return ServerBackend;
+    let r = await probe(space);
+    if (r.status === 400 && !fromUrl) {
+      space = newSpaceId();
+      createdSpace = true;
+      r = await probe(space);
+    }
+    if (!r.ok || !(r.headers.get('content-type') || '').includes('json')) return LocalBackend;
+    const info = await r.json();
+    ServerBackend.space = info.spaces ? space : null;
+    ServerBackend.ws = !!info.ws;
+    if (ServerBackend.space) try { localStorage.setItem('inkboard.space', space); } catch { /* ignore */ }
+    return ServerBackend;
   } catch { /* no server */ }
   return LocalBackend;
 }
+function readStr(key) { try { return localStorage.getItem(key); } catch { return null; } }
+// Shareable address of what is on screen.
+function shareUrl() {
+  const url = new URL(location.origin + location.pathname);
+  if (backend.space) url.searchParams.set('space', backend.space);
+  if (current) url.searchParams.set('file', current);
+  return url.toString();
+}
+function syncUrl() { history.replaceState(null, '', shareUrl()); }
 
 // ───────────────────────── file system ─────────────────────────
 let backend = LocalBackend;
@@ -1447,6 +1493,26 @@ function readJSON(key, fallback) {
 const saveClosed = () => { try { localStorage.setItem('inkboard.closed', JSON.stringify([...closed])); } catch { /* ignore */ } };
 const cleanName = n => String(n ?? '').trim().replace(/[\\/]+/g, '-').replace(/^\.+/, '').replace(/\.json$/i, '').slice(0, 120);
 const sigOf = list => list.map(x => `${x.path}|${x.mtime ?? ''}`).sort().join('\n');
+
+// Snapshot of each element as last synced with storage, used to merge concurrent edits.
+let baseSnap = new Map();
+// Comparison key that ignores fields we recompute locally (version, bound arrow geometry).
+function sig(e) {
+  const { version, ...rest } = e;
+  if (LINEAR.has(e.type) && e.start && e.end) delete rest.points;
+  return JSON.stringify(rest);
+}
+const snapBase = els => { baseSnap = new Map(els.map(e => [e.id, sig(e)])); };
+// Three-way merge by element id: start from their version, re-apply what we changed since the base.
+function mergeElements(remote, local) {
+  const localMap = new Map(local.map(e => [e.id, e]));
+  const changed = new Set(local.filter(e => baseSnap.get(e.id) !== sig(e)).map(e => e.id));
+  const deleted = new Set([...baseSnap.keys()].filter(id => !localMap.has(id)));
+  const out = remote.filter(e => !deleted.has(e.id)).map(e => (changed.has(e.id) ? localMap.get(e.id) : e));
+  const have = new Set(out.map(e => e.id));
+  for (const e of local) if (changed.has(e.id) && !have.has(e.id)) out.push(e);
+  return out;
+}
 
 const serialize = els =>
   '{\n  "type": "inkboard",\n  "version": 2,\n  "elements": [' +
@@ -1493,6 +1559,7 @@ async function openFile(path) {
   lastMtime = res.mtime;
   dirty = false;
   state.elements = sanitize(res.data?.elements, { keepIds: true });
+  snapBase(state.elements);
   state.selected = new Set();
   action = null;
   lastPlaced = null;
@@ -1502,13 +1569,11 @@ async function openFile(path) {
   saveClosed();
   resetHistory();
   try { localStorage.setItem('inkboard.current', path); } catch { /* ignore */ }
-  const url = new URL(location.href);
-  url.searchParams.set('file', path);
-  history.replaceState(null, '', url);
+  syncUrl();
   renderTree(); updateTitle(); syncProps();
   const cam = loadCam(path);
   if (cam) { state.cam = cam; afterCameraChange(); } else fitToContent(state.elements);
-  setStatus(backend.kind === 'disk' ? 'Saved' : 'Saved in browser');
+  setStatus(savedLabel());
   requestRender();
   return true;
 }
@@ -1527,17 +1592,36 @@ function saveCurrent() {
   clearTimeout(saveTimer);
   if (!current || !dirty) return saveChain;
   syncBindings();
-  const path = current, text = serialize(state.elements);
+  const path = current, saved = [...state.elements], text = serialize(saved);
   dirty = false;
   pendingSaves++;
   setStatus('Saving…');
   saveChain = saveChain.then(async () => {
     try {
-      const m = await backend.write(path, text);
+      let m, merged = false;
+      try {
+        m = await backend.write(path, text, path === current ? lastMtime : undefined);
+        if (path === current) snapBase(saved);
+      } catch (err) {
+        if (err.status !== 409 || path !== current) throw err;
+        // Someone else saved this drawing meanwhile: merge their version with ours and save that.
+        const res = await backend.read(path);
+        const els = mergeElements(sanitize(res.data?.elements, { keepIds: true }), state.elements);
+        state.elements = els;
+        cache.clear();
+        const ids = new Set(els.map(e => e.id));
+        state.selected = new Set([...state.selected].filter(id => ids.has(id)));
+        commit({ save: false });
+        m = await backend.write(path, serialize(els), res.mtime);
+        snapBase(els);
+        merged = true;
+        syncProps();
+        requestRender();
+      }
       if (path === current) lastMtime = m;
       const en = entries.get(path);
       if (en) en.mtime = m;
-      setStatus(backend.kind === 'disk' ? 'Saved' : 'Saved in browser');
+      setStatus(merged ? 'Merged with others’ changes' : savedLabel());
     } catch (err) {
       if (path === current) dirty = true;
       setStatus('Not saved!');
@@ -1580,9 +1664,7 @@ async function movePath(from, to) {
       current = nc;
       afterCameraChange();
       try { localStorage.setItem('inkboard.current', current); } catch { /* ignore */ }
-      const url = new URL(location.href);
-      url.searchParams.set('file', current);
-      history.replaceState(null, '', url);
+      syncUrl();
     }
   }
   activeFolder = remap(activeFolder);
@@ -1629,11 +1711,30 @@ async function deletePath(path, ask = true) {
   return true;
 }
 
-// Picks up changes made outside this tab (agents writing files, other tabs).
-let polling = false;
+// Live updates: the hosted server pushes a message whenever anything in the space changes.
+let socket = null, wsLive = false, wsRetry = 0, lastPoll = 0;
+function connectLive() {
+  if (backend !== ServerBackend || !backend.ws || !backend.space) return;
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  socket = new WebSocket(`${proto}://${location.host}/api/ws?space=${encodeURIComponent(backend.space)}`);
+  socket.onopen = () => { wsRetry = 0; wsLive = true; updateStorageLabel(); poll(); };
+  socket.onmessage = ev => { if (ev.data !== 'pong') poll(); };
+  socket.onclose = () => {
+    wsLive = false;
+    updateStorageLabel();
+    setTimeout(connectLive, Math.min(30000, 1000 * 2 ** wsRetry++));
+  };
+  socket.onerror = () => socket.close();
+}
+setInterval(() => { if (socket?.readyState === 1) socket.send('ping'); }, 25000);
+
+// Picks up changes made outside this tab (other people, agents writing files, other tabs).
+let polling = false, pollAgain = false;
 async function poll() {
-  if (polling || document.hidden) return;
+  if (document.hidden) return;
+  if (polling) { pollAgain = true; return; }
   polling = true;
+  lastPoll = Date.now();
   try {
     const list = await backend.list();
     const sig = sigOf(list);
@@ -1651,7 +1752,10 @@ async function poll() {
       await reloadCurrent();
     }
   } catch { /* offline — try again next tick */ }
-  finally { polling = false; }
+  finally {
+    polling = false;
+    if (pollAgain) { pollAgain = false; poll(); }
+  }
 }
 async function reloadCurrent() {
   const path = current;
@@ -1661,16 +1765,18 @@ async function reloadCurrent() {
   if (path !== current || dirty || action || editing) return;
   lastMtime = res.mtime;
   state.elements = sanitize(res.data?.elements, { keepIds: true });
+  snapBase(state.elements);
   cache.clear();
   const ids = new Set(state.elements.map(e => e.id));
   state.selected = new Set([...state.selected].filter(id => ids.has(id)));
   commit({ save: false });
   syncProps();
   requestRender();
-  setStatus('Updated from disk');
+  setStatus(backend.space ? 'Updated live' : 'Updated from disk');
 }
 
 function setStatus(s) { $('#saveStatus').textContent = s; }
+const savedLabel = () => (backend.space ? 'Saved · shared' : backend.kind === 'disk' ? 'Saved' : 'Saved in browser');
 function updateTitle() {
   if (!current) return;
   const name = baseOf(current).replace(/\.json$/i, '');
@@ -1681,11 +1787,28 @@ function updateTitle() {
 }
 function updateStorageLabel() {
   const files = [...entries.values()].filter(x => x.type === 'file').length;
-  const where = backend.kind === 'disk' ? `${backend.root}/ folder` : 'this browser';
-  $('#storage').textContent = `${files} drawing${files === 1 ? '' : 's'} · ${where}`;
-  $('#storage').title = backend.kind === 'disk'
-    ? 'Drawings are JSON files on disk — agents can read and write them directly.'
-    : 'Drawings are stored in this browser. Run `node server.js` to keep them as files on disk.';
+  const el = $('#storage');
+  const count = `${files} drawing${files === 1 ? '' : 's'}`;
+  if (backend.space) {
+    el.innerHTML = `<span class="live-dot${wsLive ? ' on' : ''}"></span>${count} · shared space`;
+    el.title = wsLive ? 'Live: everyone with the share link sees changes instantly.' : 'Reconnecting…';
+  } else if (backend.kind === 'disk') {
+    el.textContent = `${count} · ${backend.root}/ folder`;
+    el.title = 'Drawings are JSON files on disk — agents can read and write them directly.';
+  } else {
+    el.textContent = `${count} · this browser only`;
+    el.title = 'Drawings are stored only in this browser. Use the hosted site or `node server.js` to share them.';
+  }
+  $('#shareBtn').classList.toggle('hidden', backend === LocalBackend);
+}
+async function copyShareLink() {
+  const link = shareUrl();
+  try {
+    await navigator.clipboard.writeText(link);
+    toast('Link copied — anyone with it can see and edit this space live');
+  } catch {
+    logLines([{ ok: true, text: `Share link: ${link}` }]);
+  }
 }
 
 // ───────────── tree UI ─────────────
@@ -2134,6 +2257,7 @@ const API_HELP = `window.board — drive Inkboard from JavaScript
   await board.run('rect "A"\\nrect "B"\\nconnect rect-1 rect-2')   run command-bar script → [{ok, text}]
   board.files.list() .open(path) .create(name, folder) .mkdir(path) .rename(path, name) .move(path, folder) .remove(path)
   board.export.png() → data URL   board.export.svg() → string   board.export.json() → string
+  board.shareUrl() → link that opens this board for anyone, with live updates
 Placement: omit x/y to place right of the last added shape, or use rightOf / below / leftOf / above: id (+ gap).
 Types: rect, ellipse, diamond, note, text, arrow, line, freedraw (points).`;
 
@@ -2170,7 +2294,8 @@ const api = {
     svg: () => (state.elements.length ? svgString(state.elements) : null),
     json: () => serialize(state.elements),
   },
-  get storage() { return backend.kind; },
+  shareUrl: () => shareUrl(),
+  get storage() { return backend.space ? 'shared' : backend.kind; },
 };
 window.board = window.inkboard = api;
 
@@ -2185,6 +2310,7 @@ VIEW       list    get ID    select ID … | all | none    zoom fit | in | out |
 HISTORY    undo    redo
 FILES      files    open PATH    new "Name" [in Folder]    folder "Path"
            rename PATH "New name"    move-file PATH Folder    delete-file PATH
+SHARE      share     → link to this board; everyone with it sees changes live
 EXPORT     export png | svg | json
 KEYS       id=my-id  fill=blue  stroke=red  fillStyle=solid|hachure|cross-hatch  strokeWidth=1|2|4
            strokeStyle=solid|dashed|dotted  roughness=0|1|2  opacity=0-100  size=20  label="…"
@@ -2275,6 +2401,9 @@ async function runCommand(stmt) {
 
   switch (cmd) {
     case 'help': case '?': return COMMAND_HELP;
+    case 'share': case 'link': return backend === LocalBackend
+      ? 'This board only lives in this browser, so there is no share link. Use the hosted site or node server.js.'
+      : `Share link (anyone with it sees this space live): ${shareUrl()}`;
     case 'set': case 'update': case 'edit': {
       if (!words.length) throw new Error('usage: set ID key=value …');
       const patch = { ...opts };
@@ -2400,7 +2529,18 @@ function logLines(lines) {
   }
   while (cmdLog.children.length > 80) cmdLog.firstChild.remove();
   cmdLog.scrollTop = cmdLog.scrollHeight;
+  scheduleLogHide();
 }
+// The log stays while you work in the command bar and tucks away shortly after.
+let logTimer = null;
+function scheduleLogHide() {
+  clearTimeout(logTimer);
+  logTimer = setTimeout(() => {
+    if (document.activeElement === cmdInput || cmdLog.matches(':hover')) return scheduleLogHide();
+    cmdLog.classList.add('hidden');
+  }, 6000);
+}
+cmdInput.addEventListener('focus', () => { if (cmdLog.children.length) { cmdLog.classList.remove('hidden'); scheduleLogHide(); } });
 async function submitCommand() {
   const script = cmdInput.value.trim();
   if (!script) return;
@@ -2475,6 +2615,7 @@ const COMMANDS = {
   'help': () => $('#help').classList.remove('hidden'),
   'close-help': () => $('#help').classList.add('hidden'),
   'run': submitCommand,
+  'share': copyShareLink,
   'clear-log': () => { cmdLog.innerHTML = ''; cmdLog.classList.add('hidden'); },
   'clear': () => {
     if (!state.elements.length || !confirm('Clear everything on this canvas? You can undo this.')) return;
@@ -2573,6 +2714,21 @@ function welcomeScene() {
   return specs.map(s => fromSpec({ fillStyle: 'solid', ...s }, taken, true)).filter(Boolean);
 }
 
+// First visit to the hosted site: bring drawings made earlier in this browser into the new space.
+async function importBrowserDrawings() {
+  let list = [];
+  try { list = (await LocalBackend.list()).filter(x => x.type === 'file'); } catch { return; }
+  if (!list.length) return;
+  for (const en of list) {
+    try {
+      const { data } = await LocalBackend.read(en.path);
+      await backend.write(joinPath('From this browser', en.path), serialize(sanitize(data?.elements)));
+    } catch { /* skip unreadable */ }
+  }
+  await refreshTree();
+  toast(`Copied ${list.length} drawing${list.length === 1 ? '' : 's'} from this browser into your shared space`);
+}
+
 // ───────────────────────── boot ─────────────────────────
 (async function boot() {
   if (prefs.theme === 'dark' || (!prefs.theme && matchMedia('(prefers-color-scheme: dark)').matches)) document.body.classList.add('dark');
@@ -2584,6 +2740,7 @@ function welcomeScene() {
   resize();
   backend = await detectBackend();
   await refreshTree();
+  if (createdSpace) await importBrowserDrawings();
   if (![...entries.values()].some(x => x.type === 'file')) {
     await backend.write('Welcome.json', serialize(welcomeScene()));
     await refreshTree();
@@ -2592,7 +2749,8 @@ function welcomeScene() {
   const path = (want && resolvePath(want)) || null;
   if (path) await openFile(path); else await openFallback();
   setTool('select');
-  setInterval(poll, 1500);
+  connectLive();
+  setInterval(() => { if (!wsLive || Date.now() - lastPoll > 15000) poll(); }, 1500);
   // Re-measure text once the handwriting font has loaded.
   document.fonts?.load('20px Kalam').then(() => {
     state.elements.forEach(e => { if (e.type === 'text') measureText(e); e.version++; });

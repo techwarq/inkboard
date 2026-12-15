@@ -162,16 +162,16 @@ body.dark #textEditor { outline-color: #4f6bed; }
 .icon-btn:disabled { opacity: .35; cursor: default; background: none; }
 .sep { width: 1px; align-self: stretch; margin: 6px 3px; background: var(--border); }
 
-.titlebar { top: 12px; left: 12px; display: flex; align-items: center; gap: 4px; padding: 4px 10px 4px 4px; max-width: calc(50% - 330px); min-width: 220px; }
-.crumbs { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 140px; }
+.titlebar { top: 12px; left: 12px; display: flex; align-items: center; gap: 4px; padding: 4px 10px 4px 4px; max-width: calc(50% - 300px); min-width: 300px; }
+.crumbs { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 110px; flex: none; }
 .title-input {
-  flex: 1; min-width: 60px;
+  flex: 1; min-width: 120px;
   font: inherit; font-weight: 600; color: var(--text);
   border: 1px solid transparent; border-radius: 6px; background: none; padding: 5px 6px; outline: 0;
 }
 .title-input:hover { border-color: var(--border); }
 .title-input:focus { border-color: var(--accent); background: var(--panel); }
-.save-status { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.save-status { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 96px; }
 
 .toolbar { top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; padding: 4px; gap: 2px; }
 .tool {
@@ -318,7 +318,7 @@ body.dark #textEditor { outline-color: #4f6bed; }
 .run-btn { height: 30px; padding: 0 14px; border-radius: 7px; background: var(--accent); color: #fff; font-weight: 600; font-size: 13px; }
 .run-btn:hover { filter: brightness(1.08); }
 .cmd-log {
-  max-height: 220px; overflow: auto; padding: 8px 12px;
+  max-height: 160px; overflow: auto; padding: 8px 12px;
   font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-word;
 }
 .cmd-log .ok { color: var(--text); }
@@ -359,3 +359,13 @@ body.dark #textEditor { outline-color: #4f6bed; }
   .outline { width: calc(100% - 24px); }
   .cols { grid-template-columns: 1fr; gap: 0; }
 }
+
+.share-btn {
+  display: flex; align-items: center; gap: 6px; margin-left: 4px;
+  height: 30px; padding: 0 12px; border-radius: 7px;
+  background: var(--accent); color: #fff; font-weight: 600; font-size: 13px; white-space: nowrap;
+}
+.share-btn svg { width: 15px; height: 15px; }
+.share-btn:hover { filter: brightness(1.08); }
+.live-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); margin-right: 6px; vertical-align: 1px; }
+.live-dot.on { background: #2f9e44; box-shadow: 0 0 0 3px rgba(47, 158, 68, .18); }

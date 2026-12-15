@@ -4,8 +4,19 @@ Inkboard is a hand-drawn whiteboard. You (an agent) draw on it; humans open the 
 page to review, move things around and leave sticky-note feedback. Everything you add is
 tagged `"by": "agent"` and shows an **AI** badge in the Outline panel (top right).
 
-Start it with `node server.js` → http://127.0.0.1:5178 (drawings live in `./boards/`).
-Opening `index.html` without the server also works, but drawings then stay in that browser.
+## Where boards live
+
+| How it's opened | Who sees the boards |
+|---|---|
+| **Hosted site with a share link** (`…/?space=abc123&file=…`) | Everyone with the link, **live**: changes appear within a second over a WebSocket |
+| `node server.js` → http://127.0.0.1:5178 | Everyone using that server; drawings are JSON files in `./boards/` |
+| `public/index.html` opened as a file | Only that one browser |
+
+**If a human gave you a link, open exactly that link.** The `space=` part is what puts you
+on their board. Opening the bare site instead creates a fresh, empty space that nobody else
+can see. When you finish, report the link back: run `share` in the command bar, or call
+`board.shareUrl()`. If you and a human edit the same board at the same moment, Inkboard
+merges the two versions by element instead of overwriting either one.
 
 There are three ways to draw. Pick whichever fits your tools. You can switch between them at any time.
 
@@ -33,6 +44,7 @@ note right-of=receipt "Q for reviewer: email receipt too?"
 - `list` prints every element with id, position and size; `get ID` prints one as JSON.
 - `set ID label="New" fill=green`, `move ID dx dy`, `moveto ID x y`, `delete ID`, `undo`.
 - `files`, `open PATH`, `new "Name" in Folder`, `folder "Path"`, `rename`, `move-file`, `delete-file`.
+- `share` prints the link to send to a human.
 - `help` prints the full reference. The view auto-zooms so new elements are always visible.
 
 ## 2. JavaScript API (`window.board`)
@@ -51,7 +63,7 @@ board.export.png();                // data URL, handy for checking your work
 board.help();
 ```
 
-## 3. Write JSON files directly (when the server is running)
+## 3. Write JSON files directly (local `node server.js` only)
 
 Every drawing is `boards/<folder>/<name>.json`. Folders are real directories. The page polls
 every 1.5 s and reloads the open drawing when its file changes, so you can edit files with any
@@ -72,9 +84,11 @@ tool. The format is lenient: only `type` is required. Arrows can reference shape
 ```
 
 Use the same keys as the command bar: `x y w h label text fill stroke fillStyle strokeWidth
-strokeStyle roughness opacity size from to points`. HTTP equivalents: `GET /api/tree`,
+strokeStyle roughness opacity size from to points`. On the hosted site, use the same HTTP API with
+`&space=<id>` added. HTTP endpoints: `GET /api/tree`,
 `GET|PUT /api/file?path=…`, `POST /api/mkdir {path}`, `POST /api/move {from,to}`,
-`DELETE /api/entry?path=…`.
+`DELETE /api/entry?path=…`. To avoid overwriting others, send `&base=<x-mtime you read>` on PUT;
+a 409 means someone saved in between, so re-read and re-apply your change.
 
 ## Reference
 

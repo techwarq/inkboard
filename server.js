@@ -97,6 +97,11 @@ async function handleApi(req, res, url) {
     if (req.method === 'PUT') {
       const body = await readBody(req);
       try { JSON.parse(body); } catch { throw new HttpError(400, 'body must be valid JSON'); }
+      const base = q.get('base');
+      if (base) {
+        const st = await fsp.stat(abs).catch(() => null);
+        if (st && String(st.mtimeMs) !== base) return sendJSON(res, 409, { error: 'conflict', mtime: st.mtimeMs });
+      }
       await fsp.mkdir(path.dirname(abs), { recursive: true });
       const tmp = `${abs}.${process.pid}.${Date.now()}.tmp`;
       await fsp.writeFile(tmp, body);
